@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=1797443259">
+<link rel="stylesheet" href="style.css?v=1797443370">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 </head>
 <body>
@@ -27,8 +27,11 @@
           <button class="link" type="button" id="add-cost">+ Posten hinzufügen</button>
         </div>
         <div>
-          <div class="chart-box" id="cost-chart"><canvas id="c-costs" aria-label="Kosten nach Posten" role="img"></canvas></div>
-          <p class="empty small" id="cost-empty" hidden>Sobald Beträge eingetragen sind, erscheint hier ein Kreisdiagramm mit der Aufteilung.</p>
+          <div class="cost-charts" id="cost-chart">
+            <figure><figcaption>Nach Bereich</figcaption><div class="chart-box"><canvas id="c-cost-areas" aria-label="Kosten nach Bereich" role="img"></canvas></div></figure>
+            <figure><figcaption>Nach Posten</figcaption><div class="chart-box"><canvas id="c-costs" aria-label="Kosten nach Posten" role="img"></canvas></div></figure>
+          </div>
+          <p class="empty small" id="cost-empty" hidden>Sobald Beträge eingetragen sind, erscheinen hier Kreisdiagramme: nach Bereich und nach Posten.</p>
         </div>
       </div>
       <div class="row"><button class="btn save-costs" type="button">Speichern</button><span class="muted small cost-dirty"></span>
@@ -64,7 +67,7 @@
     </section>
   </main>
 </div>
-<script src="app.js?v=1797443259"></script>
+<script src="app.js?v=1797443370"></script>
 <script>
 let costs = null, costSha = null, dirty = false, charts = {};
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -120,7 +123,11 @@ function costRow(list, idx, income) {
   return h("div", { class: "lrow" },
     h("div", { class: "lname" },
       h("input", { class: "bare name", type: "text", value: it.name, placeholder: income ? "Name der Einnahme" : "Name des Postens", "aria-label": "Bezeichnung", oninput: (e) => { it.name = e.target.value; mark(); } }),
-      h("input", { class: "bare art", type: "text", value: it.art || "", placeholder: income ? "Einheit, z. B. pro Tag" : "Art, z. B. einmalig", "aria-label": (income ? "Einheit von " : "Art von ") + what, oninput: (e) => { it.art = e.target.value; mark(); } })),
+      income ? null : h("div", { class: "lmeta" },
+        h("select", { class: "bare area", "aria-label": "Bereich von " + what, onchange: (e) => { it.bereich = e.target.value; mark(); } },
+          COST_AREAS.map(a => h("option", { value: a, selected: costArea(it) === a }, a))),
+        h("input", { class: "bare art", type: "text", value: it.art || "", placeholder: "Art, z. B. einmalig", "aria-label": "Art von " + what, oninput: (e) => { it.art = e.target.value; mark(); } })),
+      !income ? null : h("input", { class: "bare art", type: "text", value: it.art || "", placeholder: income ? "Einheit, z. B. pro Tag" : "Art, z. B. einmalig", "aria-label": (income ? "Einheit von " : "Art von ") + what, oninput: (e) => { it.art = e.target.value; mark(); } })),
     h("label", { class: "lamount" },
       h("input", { class: "bare amt", type: "number", min: "0", step: "1", inputmode: "decimal", value: it.betrag == null ? "" : it.betrag, placeholder: "offen", "aria-label": (income ? "Preis von " : "Betrag von ") + what + " in Euro",
         oninput: (e) => { it.betrag = e.target.value === "" ? null : Number(e.target.value); mark(); } }), h("span", { "aria-hidden": "true" }, "€")),
@@ -146,18 +153,25 @@ function renderCostSummary() {
   $("cost-empty").hidden = known.length > 0;
   $("cost-chart").hidden = !known.length;
   if (known.length) {
+    const areaColor = { Chip: "--p-blau", Netzwerkstruktur: "--p-gelb", Ladestation: "--done", Sonstiges: "--p-grau" };
+    const tip = (c) => { const all = c.dataset.data.reduce((s, v) => s + v, 0); return c.label + ": " + euro(c.parsed) + " (" + Math.round(c.parsed / all * 100) + " %)"; };
+    const opts = { maintainAspectRatio: false, plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: tip } } } };
+    const areas = COST_AREAS.map(a => [a, sum(known.filter(k => costArea(k) === a))]).filter(([, v]) => v > 0);
+    chart("c-cost-areas", { type: "doughnut",
+      data: { labels: areas.map(([a]) => a), datasets: [{ data: areas.map(([, v]) => v), backgroundColor: areas.map(([a]) => css(areaColor[a])), borderColor: css("--surface"), borderWidth: 2 }] }, options: opts });
+    // Posten nach Bereich sortiert, damit sie neben dem Bereichs-Diagramm leicht zu finden sind
+    const items = [...known].sort((x, y) => COST_AREAS.indexOf(costArea(x)) - COST_AREAS.indexOf(costArea(y)) || y.betrag - x.betrag);
     const pal = ["--p-blau", "--p-rot", "--p-gelb", "--done", "--accent", "--p-grau", "--p-schwarz", "--sos"].map(css);
     chart("c-costs", { type: "doughnut",
-      data: { labels: known.map(k => k.name), datasets: [{ data: known.map(k => k.betrag), backgroundColor: known.map((_, i) => pal[i % pal.length]), borderColor: css("--surface"), borderWidth: 2 }] },
-      options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: (c) => c.label + ": " + euro(c.parsed) } } } } });
+      data: { labels: items.map(k => k.name), datasets: [{ data: items.map(k => k.betrag), backgroundColor: items.map((_, i) => pal[i % pal.length]), borderColor: css("--surface"), borderWidth: 2 }] }, options: opts });
   }
   $("cost-info").textContent = costSha ? "" : "Noch nicht gespeichert";
 }
-$("add-cost").addEventListener("click", () => { costs.kosten.push({ name: "", art: "", betrag: null }); dirty = true; renderCostTables(); });
+$("add-cost").addEventListener("click", () => { costs.kosten.push({ name: "", bereich: "Sonstiges", art: "", betrag: null }); dirty = true; renderCostTables(); });
 $("add-income").addEventListener("click", () => { costs.einnahmen.push({ name: "", art: "", betrag: null }); dirty = true; renderCostTables(); });
 const showDirty = (s) => document.querySelectorAll(".cost-dirty").forEach(el => { el.textContent = s; });
 const saveCosts = () => act(async () => {
-  costs.kosten = costs.kosten.filter(k => k.name.trim()); costs.einnahmen = costs.einnahmen.filter(k => k.name.trim());
+  costs.kosten = costs.kosten.filter(k => k.name.trim()).map(k => ({ ...k, bereich: costArea(k) })); costs.einnahmen = costs.einnahmen.filter(k => k.name.trim());
   const body = { message: "Kosten aktualisiert (" + firstName(SK.me.login) + ")", content: b64enc(JSON.stringify(costs, null, 2) + "\n") };
   if (costSha) body.sha = costSha;
   try { const res = await api(R + "/contents/" + CFG.costFile, { method: "PUT", body }); costSha = res.content.sha; }

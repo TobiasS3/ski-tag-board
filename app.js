@@ -33,10 +33,21 @@ const DEFAULT_COSTS = {
     { name: "Bergbahn (Lizenz oder Beteiligung)", art: "offen", betrag: null },
   ],
 };
+// Bereiche für Kostenposten (Reihenfolge = Reihenfolge im Diagramm)
+const COST_AREAS = ["Chip", "Netzwerkstruktur", "Ladestation", "Sonstiges"];
+// Alte Posten ohne Bereich: aus dem Namen raten, man kann es danach ändern
+function costArea(k) {
+  if (COST_AREAS.includes(k.bereich)) return k.bereich;
+  const n = (k.name || "").toLowerCase();
+  if (/lade|automat|kassa|ausgabe/.test(n)) return "Ladestation";
+  if (/chip/.test(n)) return "Chip";
+  if (/lora|empfänger|netz|server|hosting|station/.test(n)) return "Netzwerkstruktur";
+  return "Sonstiges";
+}
 const AREAS = { hardware: "Hardware", netzwerk: "Netzwerk", wirtschaft: "Wirtschaft & Verkauf", app: "App", plan: "Plan" };
 const TOKEN_KEY = "skitag-token", SEEN_KEY = "skitag-seen2"; // „2“: Stand einmal zurückgesetzt, damit die letzten 7 Tage als neu erscheinen
 const R = "/repos/" + CFG.owner + "/" + CFG.repo;
-const APP_VERSION = "1797443259"; // wird von bump.py gesetzt
+const APP_VERSION = "1797443370"; // wird von bump.py gesetzt
 const PUSH_KEY = "BDt9RkhaUrmGIJnyOg9suNNcrO5zHECtpFLbfVVyp8qQ6uzGEwVTHYhlB3SUzyqnHxOgY-tvPYC9PUWrwE3UEvQ", PUSH_DIR = "daten/push";
 
 // Läuft schon eine neuere Version online? Dann einmal frisch laden, damit nicht alte und neue Teile gemischt werden.
@@ -215,6 +226,7 @@ function costDiff(a, b) {
       const o = old.get(name);
       if (!o) { out.push((key === "kosten" ? "Neuer Kostenposten" : "Neue Einnahme") + " „" + name + "“" + (x.art ? " (" + x.art + ")" : "") + ": " + money(x.betrag)); continue; }
       if (o.betrag !== x.betrag) out.push(label + " „" + name + "“: " + word + " " + money(x.betrag) + " (vorher " + money(o.betrag) + ")");
+      if (key === "kosten" && o.bereich && x.bereich && o.bereich !== x.bereich) out.push(label + " „" + name + "“: Bereich jetzt „" + x.bereich + "“ (vorher „" + o.bereich + "“)");
       if ((o.art || "") !== (x.art || "")) out.push(label + " „" + name + "“: " + (key === "kosten" ? "Art" : "Einheit") + " jetzt „" + (x.art || "–") + "“ (vorher „" + (o.art || "–") + "“)");
     }
     for (const name of old.keys()) if (!now.has(name)) out.push(label + " „" + name + "“ gelöscht");
