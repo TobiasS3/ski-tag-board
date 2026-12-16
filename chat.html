@@ -12,7 +12,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=1793743872">
+<link rel="stylesheet" href="style.css?v=1797443096">
 </head>
 <body>
 <div class="wrap" id="wrap">
@@ -28,6 +28,15 @@
           <button class="btn" type="submit">Link speichern</button>
         </form>
       </details>
+      <form class="add" id="f-chat" style="margin-top:12px">
+        <div class="chat-pending" id="c-pending"></div>
+        <textarea id="c-text" data-live placeholder="Nachricht an alle …" aria-label="Nachricht"></textarea>
+        <div class="row">
+          <button class="btn" type="submit">Senden</button>
+          <button class="btn ghost" type="button" id="c-pick">Bild anhängen</button>
+          <span class="muted small">Enter sendet, Shift+Enter macht eine neue Zeile. Bilder und PDFs kannst du auch hineinziehen.</span>
+        </div>
+      </form>
       <div class="row" style="margin-top:12px">
         <select id="c-days" data-live class="grow" aria-label="Zeitraum">
           <option value="1">Heute</option>
@@ -39,19 +48,10 @@
         <span class="muted small" id="c-shown"></span>
       </div>
       <div class="chat-list" id="chat"></div>
-      <form class="add" id="f-chat">
-        <div class="chat-pending" id="c-pending"></div>
-        <textarea id="c-text" data-live placeholder="Nachricht an alle …" aria-label="Nachricht"></textarea>
-        <div class="row">
-          <button class="btn" type="submit">Senden</button>
-          <button class="btn ghost" type="button" id="c-pick">Bild anhängen</button>
-          <span class="muted small">Enter sendet, Shift+Enter macht eine neue Zeile. Bilder und PDFs kannst du auch hineinziehen.</span>
-        </div>
-      </form>
     </section>
   </main>
 </div>
-<script src="app.js?v=1793743872"></script>
+<script src="app.js?v=1797443096"></script>
 <script>
 let editing = null, asking = null, editDraft = null, drawn = "";
 const comment = (id) => R + "/issues/comments/" + id;
@@ -75,10 +75,10 @@ function removeComment(c, issue, okText) {
     return () => api(R + "/issues/" + issue + "/comments", { method: "POST", body: { body } });
   }, okText);
 }
-// Geladenes Bild macht die Liste länger: unten bleiben, wenn man unten war
-function keepBottom(img) {
+// Geladenes Bild oberhalb der Ansicht schiebt die Liste: an derselben Stelle bleiben
+function keepPlace(img) {
   const list = $("chat");
-  if (list.scrollHeight - list.scrollTop - list.clientHeight - img.height < 80) list.scrollTop = list.scrollHeight;
+  if (list.scrollTop > 0 && img.getBoundingClientRect().bottom <= list.getBoundingClientRect().top) list.scrollTop += img.height;
 }
 function message(c) {
   const own = c.user && c.user.login === SK.me.login;
@@ -90,7 +90,7 @@ function message(c) {
     own && editing !== c.id ? h("button", { class: "link", type: "button", onclick: () => { editing = c.id; editDraft = null; render(); } }, "bearbeiten") : null,
     own && editing !== c.id ? askDelete(c.id, "Nachricht löschen", () => removeComment(c, CFG.chat, "Nachricht gelöscht.")) : null);
   const { text, images } = splitChat(c.body);
-  if (editing !== c.id) return h("div", { class: "item" + (fresh ? " is-new" : "") }, av(c.user), h("div", {}, top, text ? h("p", {}, ...withLinks(text)) : null, images.map(p => chatImage(p, keepBottom))));
+  if (editing !== c.id) return h("div", { class: "item" + (fresh ? " is-new" : "") }, av(c.user), h("div", {}, top, text ? h("p", {}, ...withLinks(text)) : null, images.map(p => chatImage(p, keepPlace))));
   const ta = h("textarea", { "aria-label": "Nachricht bearbeiten", oninput: (e) => { editDraft = e.target.value; } });
   ta.value = editDraft ?? text;
   return h("div", { class: "item" }, av(c.user), h("div", {}, top, h("form", { class: "add", style: "margin-top:6px", onsubmit: (ev) => {
@@ -117,21 +117,22 @@ function visibleChat() {
   const from = new Date(); from.setHours(0, 0, 0, 0); from.setDate(from.getDate() - days + 1);
   return days ? SK.data.chat.filter(c => Date.parse(c.created_at) >= from) : SK.data.chat;
 }
-function render(toBottom) {
+function render(toTop) {
   const d = SK.data, shown = visibleChat();
   const sig = JSON.stringify([shown.map(c => [c.id, c.updated_at]), d.chat.length, d.links.map(c => c.id), editing, asking]);
   if (document.visibilityState === "visible") store(SEEN_KEY + "-chat", String(Date.now()));
   if (sig === drawn) return;
-  const list = $("chat"), first = !drawn, atEnd = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
+  const list = $("chat"), first = !drawn, atStart = list.scrollTop < 80;
   drawn = sig;
   $("links-sum").textContent = "Links (" + d.links.length + ")";
   $("links").replaceChildren(...(d.links.length ? d.links.map(linkRow) : [h("p", { class: "empty" }, "Noch keine Links.")]));
   const byDay = new Map();
   $("c-shown").textContent = shown.length + " von " + d.chat.length + " Nachrichten";
-  for (const c of shown) { const k = dayKey(c.created_at); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(c); }
+  // Neueste oben: Tage und Nachrichten rückwärts
+  for (const c of [...shown].reverse()) { const k = dayKey(c.created_at); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(c); }
   const keep = list.scrollTop;
   list.replaceChildren(...(shown.length ? [...byDay].flatMap(([k, cs]) => [h("div", { class: "day-h" }, dayLabel(k)), ...cs.map(message)]) : [h("p", { class: "empty" }, d.chat.length ? "Keine Nachrichten in diesem Zeitraum. Stell oben einen längeren Zeitraum ein." : "Noch keine Nachrichten. Schreib die erste.")]));
-  list.scrollTop = first || toBottom || atEnd ? list.scrollHeight : keep;
+  list.scrollTop = first || toTop || atStart ? 0 : keep;
 }
 
 function send() {

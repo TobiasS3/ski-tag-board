@@ -12,12 +12,41 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=1793743872">
+<link rel="stylesheet" href="style.css?v=1797443096">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 </head>
 <body>
 <div class="wrap" id="wrap">
   <main id="main" hidden>
+    <section class="panel money ledger out" id="kosten" aria-labelledby="h-kosten">
+      <div class="ledger-head"><h2 id="h-kosten">Kosten</h2><b class="ledger-total" id="cost-total"></b></div>
+      <p class="ledger-sub" id="cost-sub"></p>
+      <div class="ledger-split">
+        <div class="ledger-list">
+          <div class="ledger-rows" id="cost-rows"></div>
+          <button class="link" type="button" id="add-cost">+ Posten hinzufügen</button>
+        </div>
+        <div>
+          <div class="chart-box" id="cost-chart"><canvas id="c-costs" aria-label="Kosten nach Posten" role="img"></canvas></div>
+          <p class="empty small" id="cost-empty" hidden>Sobald Beträge eingetragen sind, erscheint hier ein Kreisdiagramm mit der Aufteilung.</p>
+        </div>
+      </div>
+      <div class="row"><button class="btn save-costs" type="button">Speichern</button><span class="muted small cost-dirty"></span>
+        <span class="muted small">Beträge in Euro, leer lassen, wenn noch offen. Gespeichert in <code>daten/kosten.json</code>.</span></div>
+    </section>
+
+    <section class="panel money ledger in" id="einnahmen" aria-labelledby="h-einnahmen">
+      <div class="ledger-head"><h2 id="h-einnahmen">Einnahmen</h2><b class="ledger-total" id="income-total"></b></div>
+      <p class="ledger-sub" id="income-sub"></p>
+      <div class="ledger-list">
+        <div class="ledger-rows" id="income-rows"></div>
+        <button class="link" type="button" id="add-income">+ Einnahme hinzufügen</button>
+      </div>
+      <div class="row"><button class="btn save-costs" type="button">Speichern</button><span class="muted small cost-dirty"></span>
+        <span class="muted small">Preise in Euro, leer lassen, wenn noch offen. Gespeichert in <code>daten/kosten.json</code>.</span></div>
+      <span class="muted small" id="cost-info"></span>
+    </section>
+
     <div class="grid2">
       <section class="panel">
         <div class="panel-head"><h2>Fortschritt pro Bereich</h2><a class="small" href="zeitplan.html">zum Zeitplan</a></div>
@@ -29,36 +58,13 @@
       </section>
     </div>
 
-    <section class="panel" id="kosten">
-      <div class="panel-head"><h2>Kosten &amp; Einnahmen</h2><span class="muted small" id="cost-info"></span></div>
-      <p class="muted small" style="margin:0">Beträge in Euro eintragen, leer lassen, wenn noch offen. Gespeichert wird in <code>daten/kosten.json</code> im Repo.</p>
-      <div class="table-scroll">
-        <table class="costs">
-          <thead><tr><th>Kosten</th><th>Art</th><th class="num">Betrag €</th><th></th></tr></thead>
-          <tbody id="cost-rows"></tbody>
-        </table>
-        <div class="row" style="margin-top:8px"><button class="link" type="button" id="add-cost">+ Posten hinzufügen</button></div>
-      </div>
-      <div class="chart-box" id="cost-chart"><canvas id="c-costs" aria-label="Kosten nach Posten" role="img"></canvas></div>
-      <p class="empty small" id="cost-empty" hidden>Sobald Beträge eingetragen sind, erscheint hier ein Kreisdiagramm mit der Aufteilung.</p>
-      <div class="table-scroll">
-        <table class="costs">
-          <thead><tr><th>Einnahmen</th><th>Einheit</th><th class="num">Preis €</th><th></th></tr></thead>
-          <tbody id="income-rows"></tbody>
-        </table>
-        <div class="row" style="margin-top:8px"><button class="link" type="button" id="add-income">+ Einnahme hinzufügen</button></div>
-      </div>
-      <div class="stats" id="cost-stats"></div>
-      <div class="row"><button class="btn" type="button" id="save-costs">Kosten speichern</button><span class="muted small" id="cost-dirty"></span></div>
-    </section>
-
     <section class="panel" id="plan">
       <div class="panel-head"><h2>Businessplan</h2><a class="small" id="plan-edit" target="_blank" rel="noopener">Auf GitHub bearbeiten</a></div>
       <div id="plan-host"></div>
     </section>
   </main>
 </div>
-<script src="app.js?v=1793743872"></script>
+<script src="app.js?v=1797443096"></script>
 <script>
 let costs = null, costSha = null, dirty = false, charts = {};
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -107,27 +113,36 @@ async function loadCosts() {
   }
   dirty = false;
 }
-function costRow(list, idx) {
+function costRow(list, idx, income) {
   const it = list[idx];
-  const mark = () => { dirty = true; $("cost-dirty").textContent = "Nicht gespeichert"; renderCostSummary(); };
-  return h("tr", {},
-    h("td", {}, h("input", { type: "text", value: it.name, "aria-label": "Bezeichnung", oninput: (e) => { it.name = e.target.value; mark(); } })),
-    h("td", {}, h("input", { type: "text", value: it.art || "", "aria-label": "Art", oninput: (e) => { it.art = e.target.value; mark(); } })),
-    h("td", { class: "num" }, h("input", { type: "number", min: "0", step: "1", value: it.betrag == null ? "" : it.betrag, placeholder: "offen", "aria-label": "Betrag in Euro", style: "text-align:right",
-      oninput: (e) => { it.betrag = e.target.value === "" ? null : Number(e.target.value); mark(); } })),
-    h("td", {}, h("button", { class: "link", type: "button", "aria-label": "Zeile löschen", onclick: () => { list.splice(idx, 1); mark(); renderCostTables(); } }, "löschen")));
+  const mark = () => { dirty = true; showDirty("Nicht gespeichert"); renderCostSummary(); };
+  const what = it.name || (income ? "Einnahme" : "Posten");
+  return h("div", { class: "lrow" },
+    h("div", { class: "lname" },
+      h("input", { class: "bare name", type: "text", value: it.name, placeholder: income ? "Name der Einnahme" : "Name des Postens", "aria-label": "Bezeichnung", oninput: (e) => { it.name = e.target.value; mark(); } }),
+      h("input", { class: "bare art", type: "text", value: it.art || "", placeholder: income ? "Einheit, z. B. pro Tag" : "Art, z. B. einmalig", "aria-label": (income ? "Einheit von " : "Art von ") + what, oninput: (e) => { it.art = e.target.value; mark(); } })),
+    h("label", { class: "lamount" },
+      h("input", { class: "bare amt", type: "number", min: "0", step: "1", inputmode: "decimal", value: it.betrag == null ? "" : it.betrag, placeholder: "offen", "aria-label": (income ? "Preis von " : "Betrag von ") + what + " in Euro",
+        oninput: (e) => { it.betrag = e.target.value === "" ? null : Number(e.target.value); mark(); } }), h("span", { "aria-hidden": "true" }, "€")),
+    h("button", { class: "link small del", type: "button", "aria-label": what + " löschen", onclick: () => { list.splice(idx, 1); mark(); renderCostTables(); } }, "löschen"));
 }
 function renderCostTables() {
-  $("cost-rows").replaceChildren(...costs.kosten.map((_, i) => costRow(costs.kosten, i)));
-  $("income-rows").replaceChildren(...costs.einnahmen.map((_, i) => costRow(costs.einnahmen, i)));
+  $("cost-rows").replaceChildren(...costs.kosten.map((_, i) => costRow(costs.kosten, i, false)));
+  $("income-rows").replaceChildren(...costs.einnahmen.map((_, i) => costRow(costs.einnahmen, i, true)));
   renderCostSummary();
 }
+const hasAmount = (k) => typeof k.betrag === "number" && k.betrag > 0;
 function renderCostSummary() {
-  const known = costs.kosten.filter(k => typeof k.betrag === "number" && k.betrag > 0);
-  const sum = known.reduce((s, k) => s + k.betrag, 0);
+  const known = costs.kosten.filter(hasAmount);
+  const sum = (xs) => xs.reduce((s, k) => s + k.betrag, 0);
+  const once = known.filter(k => /einmal/i.test(k.art || "")), ongoing = known.filter(k => !/einmal/i.test(k.art || ""));
   const open = costs.kosten.length - known.length;
-  const stat = (n, l) => h("div", { class: "stat" }, h("b", {}, n), h("span", { class: "muted small" }, l));
-  $("cost-stats").replaceChildren(stat(euro(sum), "bekannte Kosten"), stat(open, "Posten noch offen"), stat(costs.einnahmen.filter(e => typeof e.betrag === "number").length + "/" + costs.einnahmen.length, "Preise festgelegt"));
+  $("cost-total").textContent = euro(sum(known));
+  $("cost-sub").textContent = [once.length ? euro(sum(once)) + " einmalig" : "", ongoing.length ? euro(sum(ongoing)) + " laufend" : "",
+    open ? open + " Posten noch ohne Betrag" : "alle Beträge eingetragen"].filter(Boolean).join(" · ");
+  const priced = costs.einnahmen.filter(e => typeof e.betrag === "number").length;
+  $("income-total").textContent = priced + " von " + costs.einnahmen.length;
+  $("income-sub").textContent = costs.einnahmen.length === priced ? "alle Preise festgelegt" : "Preise festgelegt, " + (costs.einnahmen.length - priced) + " noch offen";
   $("cost-empty").hidden = known.length > 0;
   $("cost-chart").hidden = !known.length;
   if (known.length) {
@@ -140,14 +155,16 @@ function renderCostSummary() {
 }
 $("add-cost").addEventListener("click", () => { costs.kosten.push({ name: "", art: "", betrag: null }); dirty = true; renderCostTables(); });
 $("add-income").addEventListener("click", () => { costs.einnahmen.push({ name: "", art: "", betrag: null }); dirty = true; renderCostTables(); });
-$("save-costs").addEventListener("click", () => act(async () => {
+const showDirty = (s) => document.querySelectorAll(".cost-dirty").forEach(el => { el.textContent = s; });
+const saveCosts = () => act(async () => {
   costs.kosten = costs.kosten.filter(k => k.name.trim()); costs.einnahmen = costs.einnahmen.filter(k => k.name.trim());
   const body = { message: "Kosten aktualisiert (" + firstName(SK.me.login) + ")", content: b64enc(JSON.stringify(costs, null, 2) + "\n") };
   if (costSha) body.sha = costSha;
   try { const res = await api(R + "/contents/" + CFG.costFile, { method: "PUT", body }); costSha = res.content.sha; }
   catch (e) { if (e.status === 409) { await loadCosts(); renderCostTables(); throw new Error("Jemand anderes hat gerade gespeichert. Die neuen Zahlen sind jetzt geladen, bitte deine Änderung nochmal eintragen."); } throw e; }
-  dirty = false; $("cost-dirty").textContent = ""; renderCostTables();
-}, "Kosten gespeichert."));
+  dirty = false; showDirty(""); renderCostTables();
+}, "Kosten und Einnahmen gespeichert.");
+document.querySelectorAll(".save-costs").forEach(b => b.addEventListener("click", saveCosts));
 window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 
 // ---------- Plan ----------
