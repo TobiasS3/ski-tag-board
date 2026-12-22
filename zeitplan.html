@@ -13,22 +13,48 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=1797959196">
+<link rel="stylesheet" href="style.css?v=1797959926">
 </head>
 <body>
 <div class="wrap" id="wrap">
   <main id="main" hidden>
     <section class="panel">
       <div class="panel-head">
-        <h2>Zeitplan</h2>
-        <button class="btn" type="button" id="new-task">+ Neue Aufgabe</button>
+        <div class="head-left">
+          <h2>Zeitplan</h2>
+          <div class="seg" role="group" aria-label="Ansicht">
+            <button type="button" data-view="allgemein" aria-pressed="true">Allgemein</button>
+            <button type="button" data-view="aufgaben" aria-pressed="false">Nach Aufgaben</button>
+          </div>
+        </div>
+        <button class="btn ghost" type="button" id="rm-edit">Bearbeiten</button>
+        <button class="btn" type="button" id="new-task" hidden>+ Neue Aufgabe</button>
       </div>
-      <div class="gantt-scroll"><div class="gantt" id="gantt"></div></div>
-      <p class="muted small" style="margin:0">Jede Aufgabe kannst du anklicken und ändern. Abhaken geht unter „Meine Aufgaben“.</p>
+
+      <div id="view-allgemein">
+        <div class="rm-layout">
+          <div class="rm" id="rm"></div>
+          <aside class="rm-side"><h3 class="rm-side-h">Als Nächstes</h3><div class="rm-next" id="rm-next"></div></aside>
+        </div>
+        <form class="rm-edit" id="rm-form" hidden>
+          <div class="rm-rows" id="rm-rows"></div>
+          <button class="link" type="button" id="rm-add">+ Eintrag hinzufügen</button>
+          <div class="row rm-actions">
+            <button class="btn" type="submit">Speichern</button>
+            <button class="btn ghost" type="button" id="rm-cancel">Abbrechen</button>
+            <span class="muted small" id="rm-dirty"></span>
+          </div>
+        </form>
+      </div>
+
+      <div id="view-aufgaben" hidden>
+        <div class="gantt-scroll"><div class="gantt" id="gantt"></div></div>
+        <p class="muted small" style="margin:0">Jede Aufgabe kannst du anklicken und ändern. Abhaken geht unter „Meine Aufgaben“.</p>
+      </div>
     </section>
   </main>
 </div>
-<script src="app.js?v=1797959196"></script>
+<script src="app.js?v=1797959926"></script>
 <script>
 const [R0, R1] = CFG.range;
 const pct = (d) => Math.max(0, Math.min(100, (d - R0) / (R1 - R0) * 100));
@@ -93,10 +119,130 @@ function renderGantt() {
   $("gantt").replaceChildren(...parts);
 }
 
+// ---------- Ansicht wählen: Allgemein oder Nach Aufgaben ----------
+const VIEW_KEY = "skitag-zeitplan-view";
+let view = ["allgemein", "aufgaben"].includes(location.hash.slice(1)) ? location.hash.slice(1) : (load(VIEW_KEY) || "allgemein");
+let draft = null;
+function showView(v) {
+  view = v; store(VIEW_KEY, v);
+  document.querySelectorAll("[data-view]").forEach(b => b.setAttribute("aria-pressed", b.dataset.view === v));
+  $("view-allgemein").hidden = v !== "allgemein"; $("view-aufgaben").hidden = v !== "aufgaben";
+  $("new-task").hidden = v !== "aufgaben"; $("rm-edit").hidden = v !== "allgemein" || !!draft;
+  if (v !== "aufgaben" && !$("editor").hidden) closeEditor();
+  history.replaceState(null, "", "#" + v);
+}
+document.querySelectorAll("[data-view]").forEach(b => b.addEventListener("click", () => showView(b.dataset.view)));
+window.addEventListener("hashchange", () => { const v = location.hash.slice(1); if (v === "allgemein" || v === "aufgaben") showView(v); });
+
+// ---------- Allgemein: wichtige Daten als Zeitleiste nach Monaten ----------
+const DAY = 86400000;
+const spanOf = (t) => { const a = parseDay(t.von), b = parseDay(t.bis) || a; return [a, b < a ? a : b]; };
+function whenText(t) {
+  const [a, b] = spanOf(t);
+  if (+a === +b) return a.toLocaleDateString("de-AT", { weekday: "short", day: "numeric", month: "short" });
+  const sameMonth = a.getMonth() === b.getMonth() && a.getFullYear() === b.getFullYear();
+  return (sameMonth ? a.getDate() + "." : shortDate(a)) + " – " + shortDate(b) + (a.getFullYear() !== b.getFullYear() ? " " + b.getFullYear() : "");
+}
+function stateOf(t) {
+  const [a, b] = spanOf(t), now = todayStart();
+  if (b < now) return { key: "past", text: "vorbei" };
+  if (a <= now) return { key: "now", text: +a === +b ? "heute" : "läuft gerade · noch " + (Math.round((b - now) / DAY) + 1) + " Tage" };
+  const n = Math.round((a - now) / DAY);
+  return { key: "soon", text: n === 1 ? "morgen" : n < 60 ? "in " + n + " Tagen" : n < 365 ? "in " + Math.round(n / 30) + " Monaten" : "in " + (n / 365).toFixed(1).replace(".", ",").replace(",0", "") + " Jahren" };
+}
+function rmItem(t) {
+  const st = stateOf(t);
+  return h("div", { class: "rm-item k-" + t.art + " s-" + st.key + (t.wichtig ? " is-key" : "") },
+    h("div", { class: "rm-when" }, whenText(t)),
+    h("span", { class: "rm-dot", "aria-hidden": "true" }),
+    h("div", { class: "rm-body" },
+      h("div", { class: "rm-title" }, t.titel),
+      t.notiz ? h("p", { class: "rm-note" }, t.notiz) : null,
+      h("div", { class: "rm-tags" },
+        t.wichtig ? h("span", { class: "rm-tag key" }, "wichtig") : null,
+        t.art === "ferien" ? h("span", { class: "rm-tag" }, "Ferien") : null,
+        h("span", { class: "rm-state" }, st.text))));
+}
+function renderRoadmap() {
+  const list = roadmapSorted(), now = todayStart();
+  // Als Nächstes: die nächsten drei wichtigen Daten, die noch nicht vorbei sind
+  const next = list.filter(t => t.wichtig && spanOf(t)[1] >= now).slice(0, 3);
+  $("rm-next").replaceChildren(...next.map(t => {
+    const st = stateOf(t), n = Math.round((spanOf(t)[0] - now) / DAY);
+    return h("div", { class: "rm-card" + (st.key === "now" ? " now" : "") },
+      h("span", { class: "rm-card-n" }, st.key === "now" ? "Jetzt" : n === 1 ? "Morgen" : n + " Tage"),
+      h("span", { class: "rm-card-t" }, t.titel),
+      h("span", { class: "rm-card-d" }, whenText(t)));
+  }));
+  document.querySelector(".rm-side").hidden = !next.length;
+  // nach Monat des Beginns gruppieren; „Heute“ dort einfügen, wo die Zukunft beginnt
+  const out = [], months = new Map();
+  for (const t of list) { const k = t.von.slice(0, 7); if (!months.has(k)) months.set(k, []); months.get(k).push(t); }
+  let todayShown = false;
+  for (const [k, ts] of months) {
+    const [Y, M] = k.split("-").map(Number);
+    out.push(h("div", { class: "rm-month" + (new Date(Y, M, 0) < now ? " past" : "") }, new Date(Y, M - 1, 1).toLocaleDateString("de-AT", { month: "long", year: "numeric" })));
+    for (const t of ts) {
+      if (!todayShown && spanOf(t)[0] > now) { out.push(h("div", { class: "rm-today" }, h("span", {}, "Heute, " + now.toLocaleDateString("de-AT", { day: "numeric", month: "long" })))); todayShown = true; }
+      out.push(rmItem(t));
+    }
+  }
+  $("rm").replaceChildren(...(out.length ? out : [h("p", { class: "empty" }, "Noch keine Termine. Über „Bearbeiten“ kannst du welche eintragen.")]));
+}
+
+// ---------- Allgemein bearbeiten (gespeichert in daten/zeitplan.json) ----------
+const markDirty = () => { $("rm-dirty").textContent = "Nicht gespeichert"; };
+function rmRow(t, idx) {
+  const set = (k) => (e) => { t[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value; markDirty(); };
+  return h("div", { class: "rm-row" },
+    h("input", { type: "text", class: "rm-in-title", value: t.titel, placeholder: "Was?", "aria-label": "Titel", oninput: set("titel") }),
+    h("label", { class: "f" }, "Von", h("input", { type: "date", value: t.von, onchange: set("von") })),
+    h("label", { class: "f" }, "Bis", h("input", { type: "date", value: t.bis || "", onchange: set("bis") })),
+    h("label", { class: "f" }, "Art", h("select", { onchange: set("art") }, Object.entries(ROADMAP_KINDS).map(([k, l]) => h("option", { value: k, selected: t.art === k }, l)))),
+    h("label", { class: "rm-key" }, h("input", { type: "checkbox", checked: !!t.wichtig, onchange: set("wichtig") }), "wichtig"),
+    h("input", { type: "text", class: "rm-in-note", value: t.notiz || "", placeholder: "Notiz (optional)", "aria-label": "Notiz", oninput: set("notiz") }),
+    h("button", { class: "x", type: "button", title: "Eintrag löschen", "aria-label": "Eintrag löschen", onclick: () => { draft.termine.splice(idx, 1); markDirty(); drawRows(); } }, "×"));
+}
+function drawRows() { $("rm-rows").replaceChildren(...draft.termine.map(rmRow)); }
+function startEdit() {
+  draft = { termine: roadmapSorted().map(t => ({ ...t })) };
+  $("rm-dirty").textContent = "";
+  drawRows(); $("rm-form").hidden = false; document.querySelector(".rm-layout").hidden = true; $("rm-edit").hidden = true;
+}
+function stopEdit() { draft = null; $("rm-form").hidden = true; document.querySelector(".rm-layout").hidden = false; $("rm-edit").hidden = view !== "allgemein"; renderRoadmap(); }
+$("rm-edit").addEventListener("click", startEdit);
+$("rm-cancel").addEventListener("click", stopEdit);
+$("rm-add").addEventListener("click", () => {
+  draft.termine.push({ titel: "", von: ymd(new Date()), bis: "", art: "termin", wichtig: false, notiz: "" });
+  markDirty(); drawRows(); $("rm-rows").lastChild.querySelector("input").focus();
+});
+async function putRoadmap(data, msg) {
+  const body = { message: msg, content: b64enc(JSON.stringify(data, null, 2) + "\n") };
+  if (SK.roadmapSha) body.sha = SK.roadmapSha;
+  try { SK.roadmapSha = (await api(R + "/contents/" + CFG.roadmapFile, { method: "PUT", body })).content.sha; }
+  catch (e) {
+    if (e.status === 409 || e.status === 422) { await loadRoadmap(true); throw new Error("Jemand anderes hat den Zeitplan gerade geändert. Er ist jetzt neu geladen, bitte deine Änderung nochmal eintragen."); }
+    throw e;
+  }
+}
+$("rm-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const termine = draft.termine.map(t => ({ ...t, titel: t.titel.replace(/\s+/g, " ").trim(), notiz: (t.notiz || "").trim(), bis: t.bis && t.bis >= t.von ? t.bis : t.von }))
+    .filter(t => t.titel && parseDay(t.von)).sort((a, b) => a.von.localeCompare(b.von));
+  const before = JSON.parse(JSON.stringify(SK.data.roadmap || DEFAULT_ROADMAP));
+  act(async () => {
+    await putRoadmap({ termine }, "Zeitplan geändert (" + firstName(SK.me.login) + ")");
+    SK.data.roadmap = { termine }; stopEdit(); await SK.refresh();
+    return () => putRoadmap(before, "Zeitplan: Änderung rückgängig (" + firstName(SK.me.login) + ")");
+  }, "Zeitplan gespeichert.");
+});
+window.addEventListener("beforeunload", (e) => { if (draft && $("rm-dirty").textContent) { e.preventDefault(); e.returnValue = ""; } });
+
 mountEditor();
 $("new-task").addEventListener("click", () => openEditor(null));
-
+showView(view);
 startPage("zeitplan", ["tasks"], async () => {
+  if (!draft) renderRoadmap();
   renderGantt();
   refreshEditor();
 });

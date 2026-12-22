@@ -13,12 +13,12 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=1797959196">
+<link rel="stylesheet" href="style.css?v=1797959926">
 </head>
 <body>
 <div class="wrap" id="wrap">
   <main id="main" hidden>
-    <section class="panel">
+    <section class="panel" id="ask-box">
       <h2>Frage stellen</h2>
       <form class="add" id="f-q">
         <div class="row" id="q-row">
@@ -44,7 +44,7 @@
     </section>
   </main>
 </div>
-<script src="app.js?v=1797959196"></script>
+<script src="app.js?v=1797959926"></script>
 <script>
 const drafts = {}, opened = new Set(), pickers = {}, linkPickers = {}; // Bilder und Links pro Frage bleiben beim Neuzeichnen erhalten
 const askPick = imagePicker(), askLinks = linkPicker();

@@ -8,6 +8,7 @@ const CFG = {
   links: 42,
   planFile: "Ski Tag Plan.html",
   costFile: "daten/kosten.json",
+  roadmapFile: "daten/zeitplan.json",
   testDay: new Date(2027, 1, 1),
   range: [new Date(2026, 9, 26), new Date(2028, 2, 1)],
   // Bereich, der bei neuen Aufgaben automatisch gesetzt wird
@@ -33,6 +34,35 @@ const DEFAULT_COSTS = {
     { name: "Bergbahn (Lizenz oder Beteiligung)", art: "offen", betrag: null },
   ],
 };
+// Allgemeiner Zeitplan (wichtige Daten), solange noch nichts gespeichert ist.
+// art: „termin“ = ein Tag, „phase“ = Zeitraum, „ferien“ = Ferien. Spätere Daten sind grob geschätzt und können geändert werden.
+const DEFAULT_ROADMAP = {
+  termine: [
+    { titel: "Weihnachtsferien", von: "2026-12-24", bis: "2027-01-06", art: "ferien", wichtig: false, notiz: "" },
+    { titel: "Bücher fertigstellen, App großräumig fertig", von: "2026-12-24", bis: "2027-01-06", art: "phase", wichtig: false, notiz: "In den Weihnachtsferien." },
+    { titel: "Pitch in Linz", von: "2027-01-07", bis: "2027-01-07", art: "termin", wichtig: true, notiz: "" },
+    { titel: "Drucken und Aufbau planen", von: "2027-01-08", bis: "2027-01-24", art: "phase", wichtig: false, notiz: "" },
+    { titel: "KitzSki kontaktieren, Termin für den Stand ausmachen", von: "2027-01-08", bis: "2027-02-05", art: "phase", wichtig: false, notiz: "Noch vor der Think Your Product Week." },
+    { titel: "1 Chip bauen und testen", von: "2027-01-11", bis: "2027-02-05", art: "phase", wichtig: false, notiz: "" },
+    { titel: "Flyer machen", von: "2027-01-25", bis: "2027-02-05", art: "phase", wichtig: false, notiz: "Fertig vor der Think Your Product Week." },
+    { titel: "Think Your Product Week", von: "2027-02-08", bis: "2027-02-12", art: "phase", wichtig: true, notiz: "Alle 5 Chips mit den fertigen Teilen bauen." },
+    { titel: "Pitch", von: "2027-02-12", bis: "2027-02-12", art: "termin", wichtig: true, notiz: "Freitag, Abschluss der Think Your Product Week." },
+    { titel: "Semesterferien", von: "2027-02-13", bis: "2027-02-21", art: "ferien", wichtig: false, notiz: "" },
+    { titel: "Website online stellen", von: "2027-02-13", bis: "2027-02-21", art: "phase", wichtig: false, notiz: "" },
+    { titel: "Stand bei KitzSki: 5 Chips verkaufen und vermarkten", von: "2027-02-15", bis: "2027-02-21", art: "phase", wichtig: true, notiz: "Genauen Termin mit KitzSki noch ausmachen." },
+    { titel: "Überarbeiten, Gespräche führen, Produzenten suchen", von: "2027-03-01", bis: "2027-09-30", art: "phase", wichtig: false, notiz: "Wenn es gut geklappt hat. Planen, wie es weitergeht (Automat usw.). Zeitraum grob geschätzt." },
+    { titel: "Wintertest mit ca. 200 Chips", von: "2027-12-01", bis: "2028-03-31", art: "phase", wichtig: true, notiz: "Winter 2027/28. Zeitraum grob geschätzt." },
+    { titel: "Wenn erfolgreich: groß investieren", von: "2028-04-01", bis: "2028-11-30", art: "phase", wichtig: false, notiz: "Zeitraum grob geschätzt." },
+    { titel: "Winter mit ca. 10.000 Chips", von: "2028-12-01", bis: "2029-03-31", art: "phase", wichtig: true, notiz: "Winter 2028/29. Zeitraum grob geschätzt." },
+  ],
+};
+const ROADMAP_KINDS = { termin: "Termin", phase: "Zeitraum", ferien: "Ferien" };
+const parseDay = (s) => { const [Y, M, D] = String(s || "").split("-").map(Number); return Y ? new Date(Y, M - 1, D) : null; };
+const todayStart = () => { const t = new Date(); t.setHours(0, 0, 0, 0); return t; };
+const roadmapSorted = () => [...((SK.data.roadmap || DEFAULT_ROADMAP).termine || [])].filter(t => parseDay(t.von)).sort((a, b) => a.von.localeCompare(b.von) || (a.bis || a.von).localeCompare(b.bis || b.von));
+// nächster wichtiger Termin, der noch nicht begonnen hat (für den Countdown oben)
+const nextImportant = () => roadmapSorted().find(t => t.wichtig && t.art !== "ferien" && parseDay(t.von) >= todayStart());
+const shortDate = (d) => d.toLocaleDateString("de-AT", { day: "numeric", month: "short" });
 // Bereiche für Kostenposten (Reihenfolge = Reihenfolge im Diagramm)
 const COST_AREAS = ["Chip", "Netzwerkstruktur", "Ladestation", "Sonstiges"];
 // Alte Posten ohne Bereich: aus dem Namen raten, man kann es danach ändern
@@ -47,7 +77,7 @@ function costArea(k) {
 const AREAS = { hardware: "Hardware", netzwerk: "Netzwerk", wirtschaft: "Wirtschaft & Verkauf", app: "App", plan: "Plan" };
 const TOKEN_KEY = "skitag-token", SEEN_KEY = "skitag-seen2"; // „2“: Stand einmal zurückgesetzt, damit die letzten 7 Tage als neu erscheinen
 const R = "/repos/" + CFG.owner + "/" + CFG.repo;
-const APP_VERSION = "1797959196"; // wird von bump.py gesetzt
+const APP_VERSION = "1797959926"; // wird von bump.py gesetzt
 const PUSH_KEY = "BDt9RkhaUrmGIJnyOg9suNNcrO5zHECtpFLbfVVyp8qQ6uzGEwVTHYhlB3SUzyqnHxOgY-tvPYC9PUWrwE3UEvQ", PUSH_DIR = "daten/push";
 
 // Läuft schon eine neuere Version online? Dann einmal frisch laden, damit nicht alte und neue Teile gemischt werden.
@@ -62,7 +92,8 @@ async function checkVersion() {
 
 const SK = {
   token: null, me: null,
-  data: { people: [], names: {}, milestones: [], issues: [], closers: {}, events: [], diary: [], chat: [], links: [], questions: [], qa: null, repoId: null, biz: [] },
+  data: { people: [], names: {}, milestones: [], issues: [], closers: {}, events: [], diary: [], chat: [], links: [], questions: [], qa: null, repoId: null, biz: [], roadmap: null },
+  roadmapSha: null,
   prevSeen: 0,
 };
 
@@ -210,6 +241,13 @@ async function loadQuestions() {
   d.qa = repo.discussionCategories.nodes.find(c => c.slug === "q-a") || null;
   d.questions = repo.discussions.nodes.filter(x => x.category && x.category.slug === "q-a");
 }
+// Solange die Datei noch nicht gespeichert wurde, nur alle 5 Minuten nachsehen statt bei jedem Aktualisieren
+let roadmapMissingAt = 0;
+async function loadRoadmap(force) {
+  if (!force && !SK.roadmapSha && roadmapMissingAt && Date.now() - roadmapMissingAt < 300000) return;
+  try { const f = await api(R + "/contents/" + CFG.roadmapFile, { allow404: true }); SK.roadmapSha = f.sha; SK.data.roadmap = JSON.parse(b64dec(f.content)); roadmapMissingAt = 0; }
+  catch (e) { if (e.status !== 404) throw e; SK.roadmapSha = null; SK.data.roadmap = JSON.parse(JSON.stringify(DEFAULT_ROADMAP)); roadmapMissingAt = Date.now(); }
+}
 // Änderungen am Businessplan (Kostentabelle und Plan-Datei) von den anderen, letzte 30 Tage.
 // Jede Änderung wird nur einmal ausgewertet; ein Commit ändert sich nie mehr.
 const bizCache = new Map();
@@ -238,6 +276,25 @@ async function costChange(c) {
   const lines = costDiff(before, after);
   return lines.length ? { kind: "Businessplan: Kosten & Einnahmen", text: lines.join("\n"), href: "plan.html#kosten" } : null;
 }
+// Allgemeiner Zeitplan: neue, geänderte und gelöschte Einträge
+async function roadmapAt(sha) {
+  try { return JSON.parse(b64dec((await api(R + "/contents/" + CFG.roadmapFile + "?ref=" + sha, { allow404: true })).content)); }
+  catch (e) { if (e.status === 404) return DEFAULT_ROADMAP; throw e; }
+}
+const spanText = (t) => t.bis && t.bis !== t.von ? dateOf(parseDay(t.von)) + " – " + dateOf(parseDay(t.bis)) : dateOf(parseDay(t.von));
+async function roadmapChange(c) {
+  const [a, b] = await Promise.all([c.parents[0] ? roadmapAt(c.parents[0].sha) : DEFAULT_ROADMAP, roadmapAt(c.sha)]);
+  const old = new Map((a.termine || []).map(x => [x.titel, x])), now = new Map((b.termine || []).map(x => [x.titel, x])), out = [];
+  for (const [name, x] of now) {
+    const o = old.get(name);
+    if (!o) { out.push("Neu: „" + name + "“ " + spanText(x)); continue; }
+    if (o.von !== x.von || (o.bis || "") !== (x.bis || "")) out.push("„" + name + "“: jetzt " + spanText(x) + " (vorher " + spanText(o) + ")");
+    if (!!o.wichtig !== !!x.wichtig) out.push("„" + name + "“: " + (x.wichtig ? "jetzt als wichtig markiert" : "nicht mehr als wichtig markiert"));
+    if ((o.notiz || "") !== (x.notiz || "")) out.push("„" + name + "“: Notiz geändert");
+  }
+  for (const name of old.keys()) if (!now.has(name)) out.push("„" + name + "“ gelöscht");
+  return out.length ? { kind: "Zeitplan geändert", text: out.join("\n"), href: "zeitplan.html#allgemein" } : null;
+}
 // Plan-Datei: geänderte Textzeilen aus dem Unterschied, ohne HTML
 async function planChange(c) {
   const full = await api(R + "/commits/" + c.sha);
@@ -251,13 +308,13 @@ async function planChange(c) {
 async function loadBiz() {
   const since = ymd(new Date(Date.now() - 30 * 86400000)) + "T00:00:00Z"; // ganzer Tag, damit die Adresse gleich bleibt und der ETag greift
   const commits = (path) => api(R + "/commits?path=" + encodeURIComponent(path) + "&since=" + since + "&per_page=30");
-  const [kc, pc] = await Promise.all([commits(CFG.costFile), commits(CFG.planFile)]);
+  const [kc, pc, zc] = await Promise.all([commits(CFG.costFile), commits(CFG.planFile), commits(CFG.roadmapFile)]);
   const read = (c, fn) => {
     if (!c.author || c.author.login === SK.me.login) return null;
     if (!bizCache.has(c.sha)) bizCache.set(c.sha, fn(c).then(x => x && { ...x, id: "b" + c.sha, at: c.commit.committer.date, who: c.author }).catch(() => { bizCache.delete(c.sha); return null; }));
     return bizCache.get(c.sha);
   };
-  SK.data.biz = (await Promise.all([...kc.map(c => read(c, costChange)), ...pc.map(c => read(c, planChange))])).filter(Boolean);
+  SK.data.biz = (await Promise.all([...kc.map(c => read(c, costChange)), ...pc.map(c => read(c, planChange)), ...zc.map(c => read(c, roadmapChange))])).filter(Boolean);
 }
 // ---------- Inhalte deuten ----------
 function areaOfIssue(i) { return (i.labels || []).map(x => x.name).find(n => AREAS[n]) || "plan"; }
@@ -357,18 +414,18 @@ function newItems(base) {
   // Aufgabe weggenommen: nur für den, der zuständig war, und nur solange er sie nicht wiederbekommen hat (z. B. nach „Rückgängig“)
   for (const e of SK.data.events) if (e.event === "unassigned" && e.assignee && e.assignee.login === me && other(e.actor, e.created_at) && e.issue
     && !SK.data.events.some(x => x.event === "assigned" && x.assignee && x.assignee.login === me && x.issue && x.issue.number === e.issue.number && x.created_at >= e.created_at))
-    out.push({ id: "u" + e.id, at: e.created_at, who: e.actor, kind: "Aufgabe weggenommen", text: e.issue.title, sub: firstName(e.actor.login) + " hat dich als zuständig entfernt.", href: "zeitplan.html" });
+    out.push({ id: "u" + e.id, at: e.created_at, who: e.actor, kind: "Aufgabe weggenommen", text: e.issue.title, sub: firstName(e.actor.login) + " hat dich als zuständig entfernt.", href: "zeitplan.html#aufgaben" });
   // jede neue Aufgabe sehen alle; gelöschte sind in SK.data.issues nicht mehr drin und verschwinden damit auch hier
   for (const i of SK.data.issues) if (i.state === "open" && other(i.user, i.created_at)) {
     const kind = isMine(i) ? "Neue Aufgabe für dich" : isFree(i) ? "Neue Aufgabe, noch niemand zuständig" : "Neue Aufgabe für " + ownerName(i);
-    out.push({ id: "i" + i.number, at: i.created_at, who: i.user, kind, text: i.title, href: isMine(i) ? "./" : "zeitplan.html" });
+    out.push({ id: "i" + i.number, at: i.created_at, who: i.user, kind, text: i.title, href: isMine(i) ? "./" : "zeitplan.html#aufgaben" });
   }
   // abgehakte Aufgaben der anderen
   for (const i of SK.data.issues) {
     const by = SK.data.closers[i.number];
     if (i.state === "closed" && other(by, i.closed_at))
       out.push({ id: "x" + i.number + i.closed_at, at: i.closed_at, who: by, kind: isMine(i) ? "Deine Aufgabe erledigt" : "Aufgabe erledigt", text: i.title,
-        sub: firstName(by.login) + " hat sie abgehakt" + (isMine(i) || isFree(i) ? "." : " (zuständig: " + ownerName(i) + ")."), href: isMine(i) ? "./" : "zeitplan.html" });
+        sub: firstName(by.login) + " hat sie abgehakt" + (isMine(i) || isFree(i) ? "." : " (zuständig: " + ownerName(i) + ")."), href: isMine(i) ? "./" : "zeitplan.html#aufgaben" });
   }
   // Businessplan: Preise, Kosten und Text
   for (const b of SK.data.biz) if (other(b.who, b.at)) out.push(b);
@@ -860,7 +917,7 @@ function shell(page) {
   const wrap = $("wrap"), main = $("main");
   const now = new Date(); now.setHours(0, 0, 0, 0);
   const days = Math.max(0, Math.round((CFG.testDay - now) / 86400000));
-  const lageCell = (id, label) => h("a", { class: "lage-cell", id: "lage-" + id, href: id === "days" ? "zeitplan.html" : "./" },
+  const lageCell = (id, label) => h("a", { class: "lage-cell", id: "lage-" + id, href: id === "days" ? "zeitplan.html#allgemein" : "./" },
     h("b", { class: "lage-n" }, id === "days" ? days : "–"), h("span", { class: "lage-l" }, label),
     id === "days" ? null : h("span", { class: "scale", "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i")));
   const head = h("header", { class: "rail" }, h("div", { class: "rail-in" },
@@ -933,6 +990,12 @@ function renderLage() {
     el.dataset.level = n ? level : 0;
   };
   $("lage").hidden = false;
+  const next = nextImportant(), dc = $("lage-days");
+  if (next && dc) {
+    const n = Math.round((parseDay(next.von) - todayStart()) / 86400000);
+    dc.querySelector(".lage-n").textContent = n === 0 ? "Heute" : n === 1 ? "1 Tag" : n + " Tage";
+    dc.querySelector(".lage-l").textContent = (n === 0 ? "" : "bis ") + next.titel + " (" + shortDate(parseDay(next.von)) + ")";
+  }
   set("open", mine.length, 1);
   set("soon", mine.filter(d => d.level === 3).length, 3);
   set("late", mine.filter(d => d.level === 4).length, 4);
@@ -947,7 +1010,7 @@ let pageRender = null, pageNeeds = [], drawnData = null;
 // quiet: nur neu zeichnen, wenn sich etwas geändert hat (sonst gehen z. B. offene Rückfragen verloren).
 // lightsOnly: während jemand tippt, nur die Lichter im Menü aktualisieren.
 async function refresh({ quiet, lightsOnly } = {}) {
-  const jobs = { people: loadPeople, tasks: loadTasks, diary: loadDiary, chat: loadChat, questions: loadQuestions, biz: loadBiz };
+  const jobs = { people: loadPeople, tasks: loadTasks, diary: loadDiary, chat: loadChat, questions: loadQuestions, biz: loadBiz, roadmap: loadRoadmap };
   await Promise.all(pageNeeds.filter(k => jobs[k]).map(k => jobs[k]()));
   renderUserbox();
   if (lightsOnly) return;
@@ -981,7 +1044,8 @@ async function boot() {
 function startPage(page, needs, render) {
   checkVersion();
   SK.page = page;
-  pageNeeds = ["people", "questions", "diary", "chat", "tasks", "biz", ...needs];
+  document.body.dataset.page = page;
+  pageNeeds = ["people", "questions", "diary", "chat", "tasks", "biz", "roadmap", ...needs];
   pageRender = render;
   shell(page);
   SK.token = load(TOKEN_KEY);
