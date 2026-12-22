@@ -667,3 +667,6 @@ body { position: relative; isolation: isolate; }
 .tabs .tab-ext:hover { background: color-mix(in srgb, var(--ink) 85%, var(--accent)); color: var(--surface); }
 .tabs .tab-ext .ext { margin-left: 8px; font-weight: 700; opacity: .8; }
 @media (max-width: 900px) { .tabs .tab-ext { margin-left: 0; } }
+
+/* verkleinert (PC mit Skalierung): wie am Mac die ganze Breite nutzen */
+[data-fit] .wrap, [data-fit] .rail-in { max-width: none; }
