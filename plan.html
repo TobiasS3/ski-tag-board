@@ -8,11 +8,12 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Ski Tag">
+<script>try{var t=localStorage.getItem("skitag-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <title>Businessplan · Ski Tag Board</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=1797443370">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css?v=1797959196">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 </head>
 <body>
@@ -67,7 +68,7 @@
     </section>
   </main>
 </div>
-<script src="app.js?v=1797443370"></script>
+<script src="app.js?v=1797959196"></script>
 <script>
 let costs = null, costSha = null, dirty = false, charts = {};
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -87,8 +88,8 @@ function renderAreaChart() {
   const keys = Object.keys(AREAS), is = SK.data.issues;
   chart("c-areas", { type: "bar",
     data: { labels: keys.map(k => AREAS[k]), datasets: [
-      { label: "erledigt", data: keys.map(k => is.filter(i => areaOfIssue(i) === k && i.state === "closed").length), backgroundColor: css("--done"), borderRadius: 4 },
-      { label: "offen", data: keys.map(k => is.filter(i => areaOfIssue(i) === k && i.state === "open").length), backgroundColor: keys.map(k => css(AREA_COLORS[k])), borderRadius: 4 },
+      { label: "erledigt", data: keys.map(k => is.filter(i => areaOfIssue(i) === k && i.state === "closed").length), backgroundColor: css("--c1"), borderRadius: 4 },
+      { label: "offen", data: keys.map(k => is.filter(i => areaOfIssue(i) === k && i.state === "open").length), backgroundColor: css("--c5"), borderRadius: 4 },
     ] },
     options: { maintainAspectRatio: false, indexAxis: "y", plugins: { legend: { position: "bottom" } },
       scales: { x: { stacked: true, ticks: { precision: 0 }, grid: { color: css("--line") } }, y: { stacked: true, grid: { display: false } } } } });
@@ -98,8 +99,8 @@ function renderPeopleChart() {
   const ppl = d.people.map(p => p.login);
   chart("c-people", { type: "bar",
     data: { labels: ppl.map(firstName), datasets: [
-      { label: "Tagebuch-Einträge", data: ppl.map(l => d.diary.filter(c => c.user && c.user.login === l && Date.parse(c.created_at) >= since).length), backgroundColor: css("--accent"), borderRadius: 4 },
-      { label: "erledigte Aufgaben", data: ppl.map(l => d.issues.filter(i => i.state === "closed" && Date.parse(i.closed_at) >= since && d.closers[i.number] && d.closers[i.number].login === l).length), backgroundColor: css("--done"), borderRadius: 4 },
+      { label: "Tagebuch-Einträge", data: ppl.map(l => d.diary.filter(c => c.user && c.user.login === l && Date.parse(c.created_at) >= since).length), backgroundColor: css("--c1"), borderRadius: 4 },
+      { label: "erledigte Aufgaben", data: ppl.map(l => d.issues.filter(i => i.state === "closed" && Date.parse(i.closed_at) >= since && d.closers[i.number] && d.closers[i.number].login === l).length), backgroundColor: css("--c3"), borderRadius: 4 },
     ] },
     options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } },
       scales: { y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: css("--line") } }, x: { grid: { display: false } } } } });
@@ -153,7 +154,7 @@ function renderCostSummary() {
   $("cost-empty").hidden = known.length > 0;
   $("cost-chart").hidden = !known.length;
   if (known.length) {
-    const areaColor = { Chip: "--p-blau", Netzwerkstruktur: "--p-gelb", Ladestation: "--done", Sonstiges: "--p-grau" };
+    const areaColor = { Chip: "--c1", Netzwerkstruktur: "--c2", Ladestation: "--c3", Sonstiges: "--c4" };
     const tip = (c) => { const all = c.dataset.data.reduce((s, v) => s + v, 0); return c.label + ": " + euro(c.parsed) + " (" + Math.round(c.parsed / all * 100) + " %)"; };
     const opts = { maintainAspectRatio: false, plugins: { legend: { position: "bottom" }, tooltip: { callbacks: { label: tip } } } };
     const areas = COST_AREAS.map(a => [a, sum(known.filter(k => costArea(k) === a))]).filter(([, v]) => v > 0);
@@ -161,7 +162,7 @@ function renderCostSummary() {
       data: { labels: areas.map(([a]) => a), datasets: [{ data: areas.map(([, v]) => v), backgroundColor: areas.map(([a]) => css(areaColor[a])), borderColor: css("--surface"), borderWidth: 2 }] }, options: opts });
     // Posten nach Bereich sortiert, damit sie neben dem Bereichs-Diagramm leicht zu finden sind
     const items = [...known].sort((x, y) => COST_AREAS.indexOf(costArea(x)) - COST_AREAS.indexOf(costArea(y)) || y.betrag - x.betrag);
-    const pal = ["--p-blau", "--p-rot", "--p-gelb", "--done", "--accent", "--p-grau", "--p-schwarz", "--sos"].map(css);
+    const pal = ["--c1", "--c2", "--c3", "--c4", "--c6", "--c5"].map(css);
     chart("c-costs", { type: "doughnut",
       data: { labels: items.map(k => k.name), datasets: [{ data: items.map(k => k.betrag), backgroundColor: items.map((_, i) => pal[i % pal.length]), borderColor: css("--surface"), borderWidth: 2 }] }, options: opts });
   }
@@ -219,6 +220,12 @@ function jumpToHash() {
   if (el) el.scrollIntoView({ block: "start" });
 }
 
+// Hell/Dunkel gewechselt: Diagramme mit den neuen Farben neu zeichnen
+document.addEventListener("themechange", () => {
+  Object.values(charts).forEach(c => c.destroy()); charts = {};
+  if (!SK.me) return;
+  renderAreaChart(); renderPeopleChart(); if (costs) renderCostSummary();
+});
 startPage("plan", ["tasks", "diary"], async () => {
   renderAreaChart(); renderPeopleChart();
   if (!costs || !dirty) { await loadCosts(); renderCostTables(); }

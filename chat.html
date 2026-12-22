@@ -8,24 +8,33 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Ski Tag">
+<script>try{var t=localStorage.getItem("skitag-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <title>Chat · Ski Tag Board</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="style.css?v=1797443370">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css?v=1797959196">
 </head>
 <body>
 <div class="wrap" id="wrap">
   <main id="main" hidden>
     <section class="panel">
       <h2>Chat</h2>
-      <details class="more" id="links-box">
-        <summary id="links-sum">Links</summary>
-        <div id="links"></div>
-        <form class="row" id="f-link">
-          <input type="text" id="l-title" data-live class="grow" placeholder="Name, z. B. Werkstattbuch" required aria-label="Name des Links">
-          <input type="text" inputmode="url" id="l-url" data-live class="grow" placeholder="https://…" required aria-label="Adresse des Links">
-          <button class="btn" type="submit">Link speichern</button>
+      <details class="more docs" id="unterlagen">
+        <summary><span id="links-sum">Unterlagen</span><span class="muted small">Links und Dateien für alle</span></summary>
+        <div class="docs-list" id="links"></div>
+        <form class="docs-add" id="f-link">
+          <div class="docs-drop" id="l-drop">
+            <input type="file" id="l-file" hidden>
+            <button class="btn ghost" type="button" id="l-pick">Datei auswählen</button>
+            <span class="muted small" id="l-file-name">Excel, Word, PowerPoint, PDF … (höchstens 25 MB) oder hier hineinziehen</span>
+            <button class="link" type="button" id="l-file-clear" hidden>entfernen</button>
+          </div>
+          <div class="row">
+            <input type="text" id="l-title" data-live class="grow" placeholder="Name, z. B. Kalkulation Stationen" aria-label="Name der Unterlage">
+            <input type="text" inputmode="url" id="l-url" data-live class="grow" placeholder="oder Link: https://…" aria-label="Adresse des Links">
+            <button class="btn" type="submit">Speichern</button>
+          </div>
         </form>
       </details>
       <form class="add" id="f-chat" style="margin-top:12px">
@@ -51,7 +60,7 @@
     </section>
   </main>
 </div>
-<script src="app.js?v=1797443370"></script>
+<script src="app.js?v=1797959196"></script>
 <script>
 let editing = null, asking = null, editDraft = null, drawn = "";
 const comment = (id) => R + "/issues/comments/" + id;
@@ -106,10 +115,15 @@ function message(c) {
 }
 function linkRow(c) {
   const l = parseLink(c), own = c.user && c.user.login === SK.me.login;
-  return h("div", { class: "item" }, av(c.user), h("div", {}, h("div", { class: "top" },
-    l.url ? h("a", { href: l.url, target: "_blank", rel: "noopener" }, l.title) : h("span", {}, l.title),
-    h("span", { class: "small" }, firstName(c.user && c.user.login)),
-    own ? askDelete(c.id, "Link löschen", () => removeComment(c, CFG.links, "Link gelöscht.")) : null)));
+  const [label, icon] = l.file ? docType(l.file.name) : ["Link", "link"];
+  const name = l.file
+    ? h("button", { class: "doc-name", type: "button", title: l.file.name + " öffnen", onclick: () => openDoc(l.file.path, l.file.name) }, l.title || l.file.name)
+    : l.url ? h("a", { class: "doc-name", href: l.url, target: "_blank", rel: "noopener", title: l.url }, l.title) : h("span", { class: "doc-name" }, l.title);
+  return h("div", { class: "doc" },
+    h("span", { class: "doc-icon i-" + icon, "aria-hidden": "true" }, label === "Link" ? "" : (extOf(l.file.name) || "").slice(0, 4)),
+    h("div", { class: "doc-main" }, name,
+      h("div", { class: "doc-meta" }, label + (l.file && l.file.name !== l.title ? " · " + l.file.name : l.url ? " · " + linkLabel(l.url) : "") + " · " + firstName(c.user && c.user.login) + " · " + dateOf(c.created_at))),
+    own ? askDelete(c.id, "Unterlage löschen", () => removeComment(c, CFG.links, "Unterlage gelöscht.")) : h("span"));
 }
 // Nur neu zeichnen, wenn sich etwas geändert hat, sonst springt die Liste alle paar Sekunden
 function visibleChat() {
@@ -124,8 +138,8 @@ function render(toTop) {
   if (sig === drawn) return;
   const list = $("chat"), first = !drawn, atStart = list.scrollTop < 80;
   drawn = sig;
-  $("links-sum").textContent = "Links (" + d.links.length + ")";
-  $("links").replaceChildren(...(d.links.length ? d.links.map(linkRow) : [h("p", { class: "empty" }, "Noch keine Links.")]));
+  $("links-sum").textContent = "Unterlagen (" + d.links.length + ")";
+  $("links").replaceChildren(...(d.links.length ? [...d.links].reverse().map(linkRow) : [h("p", { class: "empty" }, "Noch keine Unterlagen. Lade unten eine Datei hoch oder speichere einen Link.")]));
   const byDay = new Map();
   $("c-shown").textContent = shown.length + " von " + d.chat.length + " Nachrichten";
   // Neueste oben: Tage und Nachrichten rückwärts
@@ -151,16 +165,48 @@ $("c-days").value = load("skitag-chat-days") || "7";
 $("c-days").addEventListener("change", (ev) => { store("skitag-chat-days", ev.target.value); if (SK.me) render(true); });
 const pick = imagePicker();
 $("c-pending").replaceWith(pick.box); $("c-pick").replaceWith(pick.button, pick.file); pick.watch($("f-chat"));
+// Unterlagen: entweder eine Datei oder ein Link. Ohne Namen gilt der Dateiname.
+let docFile = null, docPath = null;
+function setDocFile(f) {
+  if (f && f.size > MAX_DOC) { status("„" + f.name + "“ ist zu groß (höchstens 25 MB).", true); return; }
+  docFile = f || null; docPath = null;
+  $("l-file-name").textContent = f ? f.name + " · " + docType(f.name)[0] + " · " + (f.size / 1048576).toFixed(1).replace(".", ",") + " MB" : "Excel, Word, PowerPoint, PDF … (höchstens 25 MB) oder hier hineinziehen";
+  $("l-drop").classList.toggle("has-file", !!f);
+  $("l-file-clear").hidden = !f;
+  $("l-url").disabled = !!f;
+  if (f) $("l-url").value = "";
+}
+$("l-pick").addEventListener("click", () => $("l-file").click());
+$("l-file").accept = DOC_ACCEPT;
+$("l-file").addEventListener("change", (ev) => { setDocFile(ev.target.files[0]); ev.target.value = ""; });
+$("l-file-clear").addEventListener("click", () => setDocFile(null));
+const drop = $("unterlagen");
+drop.addEventListener("dragover", (ev) => { ev.preventDefault(); $("l-drop").classList.add("drag"); });
+drop.addEventListener("dragleave", (ev) => { if (!drop.contains(ev.relatedTarget)) $("l-drop").classList.remove("drag"); });
+drop.addEventListener("drop", (ev) => { $("l-drop").classList.remove("drag"); if (ev.dataTransfer.files.length) { ev.preventDefault(); ev.stopPropagation(); drop.open = true; setDocFile(ev.dataTransfer.files[0]); } });
 $("f-link").addEventListener("submit", (ev) => {
-  ev.preventDefault(); const title = $("l-title").value.replace(/\s+/g, " ").trim(), url = safeUrl($("l-url").value.trim());
-  if (!title) return;
+  ev.preventDefault();
+  const typed = $("l-title").value.replace(/\s+/g, " ").trim();
+  if (docFile) {
+    const name = docName(docFile.name), title = typed || name.replace(/\.[^.]+$/, "");
+    return act(async () => {
+      docPath = docPath || await uploadDoc(docFile); // schon hochgeladen? Beim nächsten Versuch nicht doppelt
+      const c = await api(R + "/issues/" + CFG.links + "/comments", { method: "POST", body: { body: title + "\n[Datei: " + name + "](" + docPath + ")" } });
+      $("l-title").value = ""; setDocFile(null); await SK.refresh();
+      return () => api(comment(c.id), { method: "DELETE" });
+    }, "Unterlage gespeichert.");
+  }
+  const url = safeUrl($("l-url").value.trim());
+  if (!$("l-url").value.trim()) return status("Wähl eine Datei aus oder gib einen Link ein.", true);
   if (!url) return status("Das ist keine gültige Adresse.", true);
+  if (!typed) { $("l-title").focus(); return status("Gib dem Link noch einen Namen.", true); }
   act(async () => {
-    const c = await api(R + "/issues/" + CFG.links + "/comments", { method: "POST", body: { body: title + "\n" + url } });
+    const c = await api(R + "/issues/" + CFG.links + "/comments", { method: "POST", body: { body: typed + "\n" + url } });
     $("l-title").value = ""; $("l-url").value = ""; await SK.refresh();
     return () => api(comment(c.id), { method: "DELETE" });
   }, "Link gespeichert.");
 });
+if (location.hash === "#unterlagen") drop.open = true;
 
 startPage("chat", [], async () => render());
 </script>

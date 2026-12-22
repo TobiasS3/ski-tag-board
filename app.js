@@ -47,7 +47,7 @@ function costArea(k) {
 const AREAS = { hardware: "Hardware", netzwerk: "Netzwerk", wirtschaft: "Wirtschaft & Verkauf", app: "App", plan: "Plan" };
 const TOKEN_KEY = "skitag-token", SEEN_KEY = "skitag-seen2"; // „2“: Stand einmal zurückgesetzt, damit die letzten 7 Tage als neu erscheinen
 const R = "/repos/" + CFG.owner + "/" + CFG.repo;
-const APP_VERSION = "1797443370"; // wird von bump.py gesetzt
+const APP_VERSION = "1797959196"; // wird von bump.py gesetzt
 const PUSH_KEY = "BDt9RkhaUrmGIJnyOg9suNNcrO5zHECtpFLbfVVyp8qQ6uzGEwVTHYhlB3SUzyqnHxOgY-tvPYC9PUWrwE3UEvQ", PUSH_DIR = "daten/push";
 
 // Läuft schon eine neuere Version online? Dann einmal frisch laden, damit nicht alte und neue Teile gemischt werden.
@@ -271,10 +271,24 @@ function parseEntry(body) {
 function safeUrl(u) {
   try { const x = new URL(/^[a-z][a-z0-9+.-]*:/i.test(u) ? u : "https://" + u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; }
 }
+// Unterlage mit Datei: zweite Zeile „[Datei: Name.xlsx](daten/unterlagen/….xlsx)“ statt einer Adresse
+const DOC_FILE = /^\[Datei: ([^\]]+)\]\((daten\/unterlagen\/[\w.-]+)\)$/;
 function parseLink(c) {
-  const [title, url] = (c.body || "").split("\n");
-  return { title: title || "", url: safeUrl((url || "").trim()) };
+  const [title, second] = (c.body || "").split("\n"), line = (second || "").trim(), f = DOC_FILE.exec(line);
+  return { title: title || "", url: f ? null : safeUrl(line), file: f ? { name: f[1], path: f[2] } : null };
 }
+// Dateiart aus der Endung, für Symbol und Beschriftung
+const DOC_TYPES = {
+  xlsx: ["Excel", "xls", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"], xls: ["Excel", "xls", "application/vnd.ms-excel"], xlsm: ["Excel", "xls", "application/vnd.ms-excel.sheet.macroEnabled.12"],
+  csv: ["CSV", "xls", "text/csv"], ods: ["Tabelle", "xls", "application/vnd.oasis.opendocument.spreadsheet"],
+  docx: ["Word", "doc", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"], doc: ["Word", "doc", "application/msword"], odt: ["Text", "doc", "application/vnd.oasis.opendocument.text"], txt: ["Text", "doc", "text/plain"],
+  pptx: ["PowerPoint", "ppt", "application/vnd.openxmlformats-officedocument.presentationml.presentation"], ppt: ["PowerPoint", "ppt", "application/vnd.ms-powerpoint"], key: ["Keynote", "ppt", "application/octet-stream"],
+  pdf: ["PDF", "pdf", "application/pdf"],
+  png: ["Bild", "img", "image/png"], jpg: ["Bild", "img", "image/jpeg"], jpeg: ["Bild", "img", "image/jpeg"], gif: ["Bild", "img", "image/gif"], webp: ["Bild", "img", "image/webp"],
+  zip: ["ZIP", "file", "application/zip"],
+};
+const extOf = (name) => ((/\.([a-z0-9]{1,5})$/i.exec(name || "") || [])[1] || "").toLowerCase();
+const docType = (name) => DOC_TYPES[extOf(name)] || ["Datei", "file", "application/octet-stream"];
 // Anhänge stehen als eigene Zeile in der Nachricht: „![Bild](daten/chat-bilder/…)“ oder „[PDF: Name](daten/chat-bilder/….pdf)“.
 // In „images“ steht bei Bildern der Pfad, bei PDFs die ganze Zeile (so bleibt der Name beim Bearbeiten erhalten).
 const CHAT_IMG = /^!\[Bild\]\((daten\/chat-bilder\/[\w.-]+)\)$/;
@@ -339,7 +353,7 @@ function newItems(base) {
   for (const c of SK.data.chat) if (other(c.user, c.created_at))
     out.push({ id: "m" + c.id, at: c.created_at, who: c.user, kind: "Chat", text: splitChat(c.body).text || attachmentLabel(splitChat(c.body).images), href: "chat.html" });
   for (const c of SK.data.links) if (other(c.user, c.created_at))
-    out.push({ id: "l" + c.id, at: c.created_at, who: c.user, kind: "Neuer Link", text: parseLink(c).title, href: "chat.html" });
+    out.push({ id: "l" + c.id, at: c.created_at, who: c.user, kind: parseLink(c).file ? "Neue Unterlage: " + docType(parseLink(c).file.name)[0] : "Neue Unterlage: Link", text: parseLink(c).title, href: "chat.html#unterlagen" });
   // Aufgabe weggenommen: nur für den, der zuständig war, und nur solange er sie nicht wiederbekommen hat (z. B. nach „Rückgängig“)
   for (const e of SK.data.events) if (e.event === "unassigned" && e.assignee && e.assignee.login === me && other(e.actor, e.created_at) && e.issue
     && !SK.data.events.some(x => x.event === "assigned" && x.assignee && x.assignee.login === me && x.issue && x.issue.number === e.issue.number && x.created_at >= e.created_at))
@@ -551,6 +565,19 @@ function taskActions(i) {
   normal();
   return box;
 }
+// Dringlichkeit wie beim Lawinenbericht in Stufen: 1 noch Zeit, 2 in drei Wochen, 3 in einer Woche, 4 überfällig
+function dueInfo(i) {
+  const r = taskRange(i);
+  if (!r) return { level: 1, text: "ohne Termin" };
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const days = Math.round((r.end - today) / 86400000);
+  if (days < 0) return { level: 4, text: days === -1 ? "seit gestern überfällig" : "seit " + -days + " Tagen überfällig" };
+  if (days === 0) return { level: 3, text: "heute fällig" };
+  if (days <= 7) return { level: 3, text: days === 1 ? "morgen fällig" : "in " + days + " Tagen" };
+  if (days <= 21) return { level: 2, text: "in " + days + " Tagen" };
+  return { level: 1, text: "in " + Math.round(days / 7) + " Wochen" };
+}
+const dueChip = (i) => { const d = dueInfo(i); return h("span", { class: "lvl l" + d.level, title: "Stufe " + d.level + " von 4" }, h("i", { "aria-hidden": "true" }, d.level), d.text); };
 function taskRow(i, onOpen) {
   const closer = SK.data.closers[i.number], r = taskRange(i), note = (i.body || "").replace(RANGE_RE, "").trim();
   return h("div", { class: "task" + (i.state === "closed" ? " done" : "") },
@@ -561,7 +588,8 @@ function taskRow(i, onOpen) {
       h("div", { class: "sub" }, isNew(i.created_at) && i.user && i.user.login !== SK.me.login ? h("span", { class: "pill new" }, "neu") : null, chip(areaOfIssue(i)),
         (i.assignees || []).length ? h("span", { class: "who" }, ...i.assignees.map(a => h("img", { src: a.avatar_url, alt: nameOf(a.login), title: nameOf(a.login) }))) : h("span", {}, "niemand zuständig"),
         r ? h("span", {}, r.start.toLocaleDateString("de-AT", { day: "numeric", month: "short" }) + " – " + r.end.toLocaleDateString("de-AT", { day: "numeric", month: "short" })) : null,
-        i.state === "closed" ? h("span", {}, "erledigt" + (closer ? " von " + firstName(closer.login) : "") + " am " + dateOf(i.closed_at)) : null,
+        i.state === "open" ? dueChip(i) : null,
+        i.state === "closed" ? h("span", { class: "stamp" }, "erledigt" + (closer ? " von " + firstName(closer.login) : "") + " am " + dateOf(i.closed_at)) : null,
         isFree(i) && i.state === "open" ? h("button", { class: "link", type: "button", onclick: () => act(async () => { await takeOver(i); await SK.refresh(); return () => giveBack(i); }, "Übernommen.") }, "Übernehmen") : null),
       note ? h("p", { class: "muted small", style: "margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere" }, note) : null),
     taskActions(i));
@@ -650,6 +678,28 @@ function imagePicker() {
     async upload() { const out = []; for (const p of pending) { p.path = p.path || await uploadImage(p); out.push(p.name ? "[PDF: " + p.name + "](" + p.path + ")" : p.path); } return out; },
     clear() { pending.forEach(p => p.url && URL.revokeObjectURL(p.url)); pending = []; draw(); },
   };
+}
+
+// ---------- Unterlagen: Dateien (Excel, Word, PowerPoint, PDF …) ----------
+const MAX_DOC = 25 * 1024 * 1024;
+const DOC_ACCEPT = ".xlsx,.xls,.xlsm,.csv,.ods,.docx,.doc,.odt,.txt,.pptx,.ppt,.key,.pdf,.png,.jpg,.jpeg,.gif,.webp,.zip";
+// Original-Dateiname bleibt im Kommentar; im Repo bekommt die Datei einen eindeutigen, sicheren Namen
+async function uploadDoc(file) {
+  const ext = extOf(file.name) || "bin";
+  const path = "daten/unterlagen/" + Date.now() + "-" + Math.random().toString(36).slice(2, 8) + "." + ext;
+  await api(R + "/contents/" + path, { method: "PUT", body: { message: "Unterlage von " + SK.me.login + ": " + file.name, content: await blobBase64(file) } });
+  return path;
+}
+const docName = (name) => (name || "").replace(/[\[\]()\r\n]+/g, " ").replace(/\s+/g, " ").trim() || "Dokument";
+// PDFs und Bilder im neuen Tab öffnen, alles andere (Excel, Word …) mit dem richtigen Namen herunterladen
+async function openDoc(path, name) {
+  const [, , mime] = docType(name), show = /^(application\/pdf|image\/)/.test(mime);
+  const tab = show ? window.open("", "_blank") : null;
+  try {
+    const url = URL.createObjectURL(new Blob([await rawFile(path)], { type: mime }));
+    if (tab) tab.location = url; else h("a", { href: url, download: name }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch { if (tab) tab.close(); status("„" + name + "“ konnte nicht geladen werden.", true); }
 }
 
 // ---------- Links anfügen (Fragen und Antworten) ----------
@@ -810,14 +860,20 @@ function shell(page) {
   const wrap = $("wrap"), main = $("main");
   const now = new Date(); now.setHours(0, 0, 0, 0);
   const days = Math.max(0, Math.round((CFG.testDay - now) / 86400000));
-  const head = h("header", { class: "head" },
-    h("div", {}, h("div", { class: "eyebrow" }, "Ski Tag · Team"), h("h1", {}, "Ski Tag Board"),
-      h("p", {}, "Wer macht was bis wann.")),
-    h("div", { class: "count" }, h("b", {}, days), h("span", {}, "Tage bis zur Präsentation bei KitzSki (Feb 2027)")));
-  const nav = h("div", { class: "navbar" },
-    h("nav", { class: "tabs" }, ...PAGES.map(([href, key, label]) =>
+  const lageCell = (id, label) => h("a", { class: "lage-cell", id: "lage-" + id, href: id === "days" ? "zeitplan.html" : "./" },
+    h("b", { class: "lage-n" }, id === "days" ? days : "–"), h("span", { class: "lage-l" }, label),
+    id === "days" ? null : h("span", { class: "scale", "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i")));
+  const head = h("header", { class: "rail" }, h("div", { class: "rail-in" },
+    h("div", { class: "rail-top" },
+      h("a", { class: "brand", href: "./" }, h("span", { class: "brand-mark", "aria-hidden": "true" }), h("span", {}, "Ski Tag Board")),
+      h("div", { class: "tools" }, h("div", { class: "userbox", id: "userbox" }), themeButton())),
+    h("nav", { class: "tabs", "aria-label": "Bereiche" }, ...PAGES.map(([href, key, label]) =>
       h("a", { href, "aria-current": key === page ? "page" : null }, label, ["neu", "chat", "fragen", "tagebuch"].includes(key) ? h("span", { class: "n", id: "nav-" + key, hidden: true }) : null))),
-    h("div", { class: "userbox", id: "userbox" }));
+    h("div", { class: "lage", id: "lage", hidden: true },
+      lageCell("days", "Tage bis zur Präsentation bei KitzSki (Feb 2027)"),
+      lageCell("open", "deine offenen Aufgaben"),
+      lageCell("soon", "in den nächsten 7 Tagen fällig"),
+      lageCell("late", "überfällig"))));
   const login = h("section", { class: "panel login", id: "login", hidden: true },
     h("h2", {}, "Anmelden"),
     h("p", {}, "Die Seite arbeitet direkt mit eurem privaten GitHub-Repo. Dafür brauchst du einmal einen Zugangsschlüssel (Token):"),
@@ -831,15 +887,33 @@ function shell(page) {
       h("div", { class: "row" }, h("button", { class: "btn", type: "submit" }, "Anmelden"))),
     h("p", { class: "muted small" }, "Der Token bleibt nur in diesem Browser gespeichert und geht nur an GitHub. Einmal anmelden reicht, auch für alle Unterseiten."));
   const st = h("div", { class: "notice", id: "status", hidden: true });
-  wrap.prepend(head, nav, login, st);
+  document.body.prepend(head); wrap.prepend(login, st);
   $("f-login").addEventListener("submit", (ev) => {
     ev.preventDefault(); const t = $("token").value.trim(); if (!t) return;
     SK.token = t; store(TOKEN_KEY, t); $("token").value = ""; boot();
   });
 }
+// Hell / Dunkel: ohne Wahl folgt die Seite dem Gerät; die Wahl bleibt in diesem Browser gespeichert
+const THEME_KEY = "skitag-theme";
+const sysDark = () => matchMedia("(prefers-color-scheme: dark)").matches;
+const isDark = () => (document.documentElement.dataset.theme || (sysDark() ? "dark" : "light")) === "dark";
+function themeButton() {
+  const dark = isDark();
+  const icon = dark
+    ? '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+    : '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  const b = h("button", { class: "icon-btn theme-btn", type: "button", title: dark ? "Hell" : "Dunkel", "aria-label": dark ? "Helle Ansicht" : "Dunkle Ansicht", onclick: () => {
+    const next = isDark() ? "light" : "dark";
+    document.documentElement.dataset.theme = next; store(THEME_KEY, next);
+    b.replaceWith(themeButton());
+    document.dispatchEvent(new Event("themechange"));
+  } });
+  b.innerHTML = icon;
+  return b;
+}
 function renderUserbox() {
   const box = $("userbox"); if (!box || !SK.me) return;
-  box.replaceChildren(h("img", { src: SK.me.avatar_url, alt: "" }), h("span", {}, firstName(SK.me.login)),
+  box.replaceChildren(h("img", { src: SK.me.avatar_url, alt: "" }), h("span", { class: "me-name" }, firstName(SK.me.login)),
     h("button", { class: "link", type: "button", onclick: () => act(SK.refresh, "Aktualisiert.") }, "Aktualisieren"),
     pushButton(),
     h("button", { class: "link", type: "button", onclick: () => logout() }, "Abmelden"));
@@ -848,10 +922,24 @@ function renderUserbox() {
   badge("nav-tagebuch", SK.page === "tagebuch" ? 0 : newDiaryCount());
   badge("nav-chat", SK.page === "chat" ? 0 : newChatCount());
   badge("nav-neu", newItems(seenOf("neu")).length);
+  renderLage();
+}
+// Lage-Zeile oben: wie viele eigene Aufgaben in welcher Stufe sind
+function renderLage() {
+  const mine = SK.data.issues.filter(i => i.state === "open" && isMine(i)).map(dueInfo);
+  const set = (id, n, level) => {
+    const el = $("lage-" + id); if (!el) return;
+    el.querySelector(".lage-n").textContent = n;
+    el.dataset.level = n ? level : 0;
+  };
+  $("lage").hidden = false;
+  set("open", mine.length, 1);
+  set("soon", mine.filter(d => d.level === 3).length, 3);
+  set("late", mine.filter(d => d.level === 4).length, 4);
 }
 function logout(msg) {
   SK.token = null; SK.me = null; store(TOKEN_KEY, null);
-  $("main").hidden = true; $("login").hidden = false; $("userbox").replaceChildren();
+  $("main").hidden = true; $("login").hidden = false; $("userbox").replaceChildren(); $("lage").hidden = true;
   if (msg) $("login").prepend(h("p", { class: "notice err" }, msg));
 }
 
