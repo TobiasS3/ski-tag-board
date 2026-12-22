@@ -1,6 +1,7 @@
 // Ski Tag Board: gemeinsamer Teil für alle Seiten.
 // Alle Daten liegen im privaten Repo und werden über die GitHub-API mit dem Token des Nutzers gelesen und geschrieben.
 const CFG = {
+  overview: { title: "SKITAG Übersicht", url: "https://skitag.tailde7e0d.ts.net:10000/" },
   owner: "TobiasS3",
   repo: "ski-tag-plan",
   diary: 14,
@@ -77,7 +78,7 @@ function costArea(k) {
 const AREAS = { hardware: "Hardware", netzwerk: "Netzwerk", wirtschaft: "Wirtschaft & Verkauf", app: "App", plan: "Plan" };
 const TOKEN_KEY = "skitag-token", SEEN_KEY = "skitag-seen2"; // „2“: Stand einmal zurückgesetzt, damit die letzten 7 Tage als neu erscheinen
 const R = "/repos/" + CFG.owner + "/" + CFG.repo;
-const APP_VERSION = "1797960163"; // wird von bump.py gesetzt
+const APP_VERSION = "1797960556"; // wird von bump.py gesetzt
 const PUSH_KEY = "BDt9RkhaUrmGIJnyOg9suNNcrO5zHECtpFLbfVVyp8qQ6uzGEwVTHYhlB3SUzyqnHxOgY-tvPYC9PUWrwE3UEvQ", PUSH_DIR = "daten/push";
 
 // Läuft schon eine neuere Version online? Dann einmal frisch laden, damit nicht alte und neue Teile gemischt werden.
@@ -206,6 +207,7 @@ async function loadPeople() {
     try { const u = await api("/users/" + p.login); d.names[p.login] = u.name || CFG.names[p.login] || p.login; } catch { d.names[p.login] = CFG.names[p.login] || p.login; }
   }));
 }
+let editsAt = 0;
 async function loadTasks() {
   const d = SK.data;
   const [ms, issues, events] = await Promise.all([all(R + "/milestones?state=all"), all(R + "/issues?state=all"), all(R + "/issues/events", 5)]);
@@ -216,6 +218,15 @@ async function loadTasks() {
   d.deleted = real.filter(i => i.state_reason === "not_planned");
   // wieder geöffnete Aufgaben: alten „erledigt von“ vergessen, sonst stimmt er beim nächsten Abhaken nicht
   for (const i of d.issues) if (i.state === "open") delete d.closers[i.number];
+  // wer zuletzt Text, Datum oder Notiz einer Aufgabe geändert hat (steht nicht in den Events), höchstens alle 30 s nachsehen
+  if (Date.now() - editsAt > 30000) {
+    editsAt = Date.now();
+    try {
+      const res = await gql(`query($o:String!,$r:String!){repository(owner:$o,name:$r){issues(last:100,orderBy:{field:UPDATED_AT,direction:ASC}){nodes{number lastEditedAt editor{login avatarUrl}}}}}`, { o: CFG.owner, r: CFG.repo });
+      d.edits = {};
+      for (const n of res.repository.issues.nodes) if (n.lastEditedAt && n.editor) d.edits[n.number] = { at: n.lastEditedAt, who: { login: n.editor.login, avatar_url: n.editor.avatarUrl } };
+    } catch {}
+  }
   await Promise.all(d.issues.filter(i => i.state === "closed" && !d.closers[i.number]).map(async i => {
     try { d.closers[i.number] = (await api(R + "/issues/" + i.number)).closed_by; } catch {}
   }));
@@ -427,6 +438,52 @@ function newItems(base) {
       out.push({ id: "x" + i.number + i.closed_at, at: i.closed_at, who: by, kind: isMine(i) ? "Deine Aufgabe erledigt" : "Aufgabe erledigt", text: i.title,
         sub: firstName(by.login) + " hat sie abgehakt" + (isMine(i) || isFree(i) ? "." : " (zuständig: " + ownerName(i) + ")."), href: isMine(i) ? "./" : "zeitplan.html#aufgaben" });
   }
+  // ---- Änderungen: alles, was jemand anderer an Aufgaben macht ----
+  const issueOf = (n) => SK.data.issues.find(i => i.number === n);
+  const justCreated = (e) => { const i = issueOf(e.issue.number); return i && Math.abs(Date.parse(e.created_at) - Date.parse(i.created_at)) < 90000; };
+  const taskHref = (i) => i && isMine(i) ? "./" : "zeitplan.html#aufgaben";
+  const seenPhase = new Set();
+  for (const e of SK.data.events) {
+    if (!e.issue || !other(e.actor, e.created_at) || [CFG.diary, CFG.chat, CFG.links].includes(e.issue.number)) continue;
+    const i = issueOf(e.issue.number), t = e.issue.title, by = firstName(e.actor.login);
+    if (e.event === "assigned" && e.assignee && !justCreated(e)) {
+      const forMe = e.assignee.login === me;
+      out.push({ id: "ea" + e.id, at: e.created_at, who: e.actor, kind: forMe ? "Aufgabe an dich gegeben" : "Aufgabe zugeteilt", text: t,
+        sub: forMe ? by + " hat dich als zuständig eingetragen." : by + " hat sie " + (e.assignee.login === e.actor.login ? "selbst übernommen." : firstName(e.assignee.login) + " gegeben."), href: taskHref(i) });
+    } else if (e.event === "unassigned" && e.assignee && !(e.assignee.login === me)) {
+      out.push({ id: "eu" + e.id, at: e.created_at, who: e.actor, kind: "Zuständigkeit geändert", text: t, sub: by + " hat " + (e.assignee.login === e.actor.login ? "sich" : firstName(e.assignee.login)) + " als zuständig entfernt.", href: taskHref(i) });
+    } else if (e.event === "reopened") {
+      out.push({ id: "eo" + e.id, at: e.created_at, who: e.actor, kind: "Aufgabe wieder offen", text: t, sub: by + " hat das Häkchen wieder entfernt.", href: taskHref(i) });
+    } else if (e.event === "renamed" && e.rename) {
+      out.push({ id: "er" + e.id, at: e.created_at, who: e.actor, kind: "Aufgabe umbenannt", text: e.rename.to, sub: "vorher: " + e.rename.from, href: taskHref(i) });
+    } else if ((e.event === "milestoned" || e.event === "demilestoned") && !justCreated(e)) {
+      const key = e.issue.number + e.created_at.slice(0, 16); if (seenPhase.has(key)) continue; seenPhase.add(key);
+      out.push({ id: "em" + e.id, at: e.created_at, who: e.actor, kind: "Phase geändert", text: t, sub: i && i.milestone ? "jetzt: " + i.milestone.title : null, href: taskHref(i) });
+    } else if (e.event === "closed" && (e.state_reason === "not_planned" || (SK.data.deleted || []).some(x => x.number === e.issue.number && x.closed_at === e.created_at))) {
+      out.push({ id: "ed" + e.id, at: e.created_at, who: e.actor, kind: "Aufgabe gelöscht", text: t, sub: by + " hat sie gelöscht (steht unter „Gelöscht“).", href: "zeitplan.html#aufgaben" });
+    }
+  }
+  // Text, Datum oder Notiz einer Aufgabe geändert
+  for (const i of SK.data.issues) {
+    const ed = SK.data.edits && SK.data.edits[i.number];
+    if (ed && other(ed.who, ed.at) && Date.parse(ed.at) - Date.parse(i.created_at) > 90000) {
+      const r = RANGE_RE.exec(i.body || "");
+      out.push({ id: "eb" + i.number + ed.at, at: ed.at, who: ed.who, kind: "Aufgabe bearbeitet", text: i.title, sub: r ? "Zeitraum jetzt: " + r[1].split("-").reverse().join(".") + " – " + r[2].split("-").reverse().join(".") : "Datum oder Notiz geändert", href: taskHref(i) });
+    }
+  }
+  // bearbeitete Einträge in Chat, Tagebuch, Unterlagen und Fragen
+  const edited = (u, created, updated) => updated && Date.parse(updated) - Date.parse(created) > 60000 && other(u, updated);
+  for (const c of SK.data.chat) if (edited(c.user, c.created_at, c.updated_at))
+    out.push({ id: "me" + c.id + c.updated_at, at: c.updated_at, who: c.user, kind: "Chat bearbeitet", text: splitChat(c.body).text || attachmentLabel(splitChat(c.body).images), href: "chat.html" });
+  for (const c of SK.data.diary) if (edited(c.user, c.created_at, c.updated_at))
+    out.push({ id: "de" + c.id + c.updated_at, at: c.updated_at, who: c.user, kind: "Tagebuch bearbeitet", text: parseEntry(c.body).text, href: "tagebuch.html" });
+  for (const c of SK.data.links) if (edited(c.user, c.created_at, c.updated_at))
+    out.push({ id: "le" + c.id + c.updated_at, at: c.updated_at, who: c.user, kind: "Unterlage geändert", text: parseLink(c).title, href: "chat.html#unterlagen" });
+  for (const q of SK.data.questions) {
+    if (edited(q.author, q.createdAt, q.lastEditedAt)) out.push({ id: "qe" + q.id + q.lastEditedAt, at: q.lastEditedAt, who: q.author, kind: "Frage bearbeitet", text: cleanTitle(q.title), href: "fragen.html#q" + q.number });
+    for (const c of q.comments.nodes) if (edited(c.author, c.createdAt, c.lastEditedAt))
+      out.push({ id: "ce" + c.id + c.lastEditedAt, at: c.lastEditedAt, who: c.author, kind: "Antwort bearbeitet", text: splitLinks(splitChat(c.body).text).text, sub: "auf: " + cleanTitle(q.title), href: "fragen.html#q" + q.number });
+  }
   // Businessplan: Preise, Kosten und Text
   for (const b of SK.data.biz) if (other(b.who, b.at)) out.push(b);
   const read = readIds();
@@ -578,6 +635,25 @@ function peopleOptions(sel, emptyLabel) {
   const keep = sel.value;
   sel.replaceChildren(h("option", { value: "" }, emptyLabel), ...SK.data.people.map(p => h("option", { value: p.login }, nameOf(p.login))));
   sel.value = keep;
+}
+// Zuständige auswählen: Knöpfe für jede Person, mehrere gleichzeitig möglich (keiner = niemand zuständig)
+function peoplePicker(initial = []) {
+  let sel = new Set(initial);
+  const box = h("div", { class: "who-pick", role: "group", "aria-label": "Zuständig" });
+  const draw = () => box.replaceChildren(...SK.data.people.map(p => h("button", {
+    type: "button", class: "who-btn", "aria-pressed": sel.has(p.login) ? "true" : "false", title: nameOf(p.login),
+    onclick: () => { sel.has(p.login) ? sel.delete(p.login) : sel.add(p.login); draw(); },
+  }, h("img", { src: p.avatar_url, alt: "" }), firstName(p.login))),
+    h("span", { class: "who-hint" }, sel.size ? (sel.size === SK.data.people.length ? "alle" : "") : "niemand zuständig"));
+  return { box, get: () => SK.data.people.map(p => p.login).filter(l => sel.has(l)), set(list) { sel = new Set(list); draw(); }, refresh: draw };
+}
+// Datum aus „Von“ und „Bis“: nur „Bis“ = ab heute bis dahin (liegt es zurück, nur dieser Tag); nur „Von“ = genau dieser Tag
+function rangeFrom(startVal, endVal) {
+  let start = startVal, end = endVal;
+  if (start && !end) end = start;
+  if (end && !start) start = ymd(new Date()) <= end ? ymd(new Date()) : end;
+  if (start && end && end < start) [start, end] = [end, start];
+  return start ? [start, end] : null;
 }
 function renderTeam(box) {
   const week = Date.now() - 7 * 86400000, d = SK.data;
@@ -801,14 +877,15 @@ function linkPicker(initial = []) {
 }
 
 // ---------- Aufgabe bearbeiten (Zeitplan und Meine Aufgaben) ----------
-let editTask = null, editorBack = 0;
+let editTask = null, editorBack = 0, edPick = null;
 function closeEditor() {
   $("editor").hidden = true; editTask = null;
   scrollTo(0, editorBack);
 }
 function fillEditorSelects() {
   areaOptions($("ed-area"));
-  peopleOptions($("ed-who"), "Niemand");
+  if (!edPick) { edPick = peoplePicker(); $("ed-who").replaceWith(edPick.box); edPick.box.id = "ed-who"; }
+  edPick.refresh();
   const ms = $("ed-month"), keep = ms.value;
   ms.replaceChildren(h("option", { value: "auto" }, "Automatisch (nach „Bis“-Datum)"),
     ...SK.data.milestones.map(m => h("option", { value: m.number }, m.title)));
@@ -823,7 +900,7 @@ function openEditor(i) {
   $("ed-head").textContent = i ? "Aufgabe ändern" : "Neue Aufgabe";
   $("ed-title").value = i ? i.title : "";
   $("ed-area").value = i ? areaOfIssue(i) : "plan";
-  $("ed-who").value = i && i.assignees && i.assignees[0] ? i.assignees[0].login : (i ? "" : SK.me.login);
+  edPick.set(i ? (i.assignees || []).map(a => a.login) : [SK.me.login]);
   $("ed-month").value = i && i.milestone ? String(i.milestone.number) : "auto";
   $("ed-start").value = r ? r[1] : "";
   $("ed-end").value = r ? r[2] : "";
@@ -846,13 +923,15 @@ function mountEditor() {
   <form class="add" id="f-ed">
     <input type="text" id="ed-title" placeholder="Was ist zu tun?" required aria-label="Titel">
     <div class="row">
-      <label class="f">Zuständig<select id="ed-who"></select></label>
+      <div class="f who-field">Zuständig<div id="ed-who"></div></div>
+    </div>
+    <div class="row">
       <label class="f">Bereich<select id="ed-area"></select></label>
       <label class="f">Phase<select id="ed-month"></select></label>
     </div>
     <div class="row">
-      <label class="f">Von<input type="date" id="ed-start" min="2026-10-26" max="2028-02-29"></label>
-      <label class="f">Bis<input type="date" id="ed-end" min="2026-10-26" max="2028-02-29"></label>
+      <label class="f">Von (optional)<input type="date" id="ed-start" min="2026-01-01" max="2030-12-31"></label>
+      <label class="f">Bis / fällig am<input type="date" id="ed-end" min="2026-01-01" max="2030-12-31"></label>
       <label class="f" style="flex:0 0 auto">Status<select id="ed-state"><option value="open">offen</option><option value="closed">erledigt</option></select></label>
     </div>
     <textarea id="ed-note" placeholder="Notiz (optional)" aria-label="Notiz"></textarea>
@@ -860,25 +939,21 @@ function mountEditor() {
       <button class="btn" type="submit">Speichern</button>
       <button class="btn ghost" type="button" id="ed-cancel">Abbrechen</button>
       <span id="ed-extra"></span>
-      <span class="muted small">Ohne „Von“ gilt ab heute. Ohne Datum gilt die ganze Phase.</span>
+      <span class="muted small">Nur „Bis“: ab heute bis zu diesem Tag. Gleiches Datum bei beiden: genau ein Tag. Ohne Datum gilt die ganze Phase.</span>
     </div>
   </form>
 </section>`);
   $("f-ed").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const title = $("ed-title").value.trim(); if (!title) return;
-    let start = $("ed-start").value, end = $("ed-end").value;
-    if (start && !end) end = start;
-    // nur „Bis“ eingegeben: gilt ab heute (liegt „Bis“ schon zurück, nur dieser eine Tag)
-    if (end && !start) start = ymd(new Date()) <= end ? ymd(new Date()) : end;
-    if (start && end && end < start) [start, end] = [end, start];
+    const [start, end] = rangeFrom($("ed-start").value, $("ed-end").value) || [];
     let body = $("ed-note").value.trim();
     if (start) body = setRangeInBody(body, start, end);
     const area = $("ed-area").value;
     const otherLabels = editTask ? (editTask.labels || []).map(l => l.name).filter(n => !AREAS[n]) : [];
     let ms = $("ed-month").value;
     ms = ms === "auto" ? (end ? milestoneFor(end) : (editTask && editTask.milestone ? editTask.milestone.number : null)) : Number(ms);
-    const payload = { title, body, labels: [...otherLabels, area], assignees: $("ed-who").value ? [$("ed-who").value] : [], milestone: ms };
+    const payload = { title, body, labels: [...otherLabels, area], assignees: edPick.get(), milestone: ms };
     const wasNew = !editTask;
     const old = editTask;
     act(async () => {
@@ -906,9 +981,9 @@ function mountEditor() {
 function refreshEditor() {
   if (editTask && !SK.data.issues.some(x => x.number === editTask.number)) closeEditor();
   if ($("editor").hidden) return;
-  const keep = { area: $("ed-area").value, who: $("ed-who").value, month: $("ed-month").value };
+  const keep = { area: $("ed-area").value, month: $("ed-month").value };
   fillEditorSelects();
-  $("ed-area").value = keep.area; $("ed-who").value = keep.who; $("ed-month").value = keep.month;
+  $("ed-area").value = keep.area; $("ed-month").value = keep.month;
 }
 
 // ---------- Rahmen: Kopf, Menü, Anmeldung ----------
@@ -925,7 +1000,9 @@ function shell(page) {
       h("a", { class: "brand", href: "./" }, h("span", { class: "brand-mark", "aria-hidden": "true" }), h("span", {}, "Ski Tag Board")),
       h("div", { class: "tools" }, h("div", { class: "userbox", id: "userbox" }), themeButton())),
     h("nav", { class: "tabs", "aria-label": "Bereiche" }, ...PAGES.map(([href, key, label]) =>
-      h("a", { href, "aria-current": key === page ? "page" : null }, label, ["neu", "chat", "fragen", "tagebuch"].includes(key) ? h("span", { class: "n", id: "nav-" + key, hidden: true }) : null))),
+      h("a", { href, "aria-current": key === page ? "page" : null }, label, ["neu", "chat", "fragen", "tagebuch"].includes(key) ? h("span", { class: "n", id: "nav-" + key, hidden: true }) : null)),
+      h("a", { class: "tab-ext", href: CFG.overview.url, target: "_blank", rel: "noopener", title: CFG.overview.title + " (öffnet in neuem Tab, nur im Tailnet erreichbar)" },
+        CFG.overview.title, h("span", { class: "ext", "aria-hidden": "true" }, "↗"))),
     h("div", { class: "lage", id: "lage", hidden: true },
       lageCell("days", "Tage bis zur Präsentation bei KitzSki (Feb 2027)"),
       lageCell("open", "deine offenen Aufgaben"),

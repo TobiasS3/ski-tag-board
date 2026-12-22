@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=1797960163">
+<link rel="stylesheet" href="style.css?v=1797960556">
 </head>
 <body>
 <div class="wrap" id="wrap">
@@ -21,13 +21,15 @@
     <section class="panel" id="new-box">
       <h2>Neue Aufgabe</h2>
       <form class="add" id="f-task">
-        <div class="row">
-          <input type="text" id="t-title" class="grow" style="flex:3 1 240px" placeholder="Was ist zu tun?" required aria-label="Aufgabe">
-          <select id="t-who" class="grow" aria-label="Wer"></select>
-          <select id="t-phase" class="grow" aria-label="Phase"></select>
+        <input type="text" id="t-title" placeholder="Was ist zu tun?" required aria-label="Aufgabe">
+        <div class="row new-task-row">
+          <div class="f who-field">Zuständig (mehrere möglich)<div id="t-who"></div></div>
+          <label class="f">Von (optional)<input type="date" id="t-start" min="2026-01-01" max="2030-12-31"></label>
+          <label class="f">Bis / fällig am<input type="date" id="t-end" min="2026-01-01" max="2030-12-31"></label>
+          <label class="f">Phase<select id="t-phase"></select></label>
         </div>
         <textarea id="t-note" placeholder="Notiz (optional)" aria-label="Notiz"></textarea>
-        <div class="row"><button class="btn" type="submit">Hinzufügen</button></div>
+        <div class="row"><button class="btn" type="submit">Hinzufügen</button><span class="muted small">Nur „Bis“: ab heute bis zu diesem Tag. Gleiches Datum bei beiden: genau ein Tag.</span></div>
       </form>
     </section>
 
@@ -62,7 +64,7 @@
     </section>
   </main>
 </div>
-<script src="app.js?v=1797960163"></script>
+<script src="app.js?v=1797960556"></script>
 <script>
 const byEnd = (a, b) => ((taskRange(a) || {}).end || 9e15) - ((taskRange(b) || {}).end || 9e15);
 
@@ -80,11 +82,11 @@ function render() {
   $("done-sum").textContent = "Erledigt (" + done.length + ")";
   $("done").replaceChildren(...done.sort((a, b) => String(b.closed_at).localeCompare(String(a.closed_at))).map(i => taskRow(i, openEditor)));
 
-  peopleOptions($("t-who"), "Niemand");
-  if (!$("t-who").dataset.init) { $("t-who").value = me; $("t-who").dataset.init = "1"; }
+  if (!newPick) { newPick = peoplePicker([me]); $("t-who").replaceWith(newPick.box); newPick.box.id = "t-who"; }
+  newPick.refresh();
   const ph = $("t-phase"), keep = ph.value;
-  ph.replaceChildren(...SK.data.milestones.map(m => h("option", { value: m.number }, m.title)));
-  if (keep) ph.value = keep;
+  ph.replaceChildren(h("option", { value: "auto" }, "Automatisch (nach Datum)"), ...SK.data.milestones.map(m => h("option", { value: m.number }, m.title)));
+  ph.value = keep || "auto";
   refreshEditor();
 }
 
@@ -126,17 +128,26 @@ function renderDeleted() {
     }, "Wiederhergestellt. Steht jetzt bei „Noch niemand zuständig“.") }, "Wiederherstellen"))));
 }
 
+let newPick = null;
 mountEditor();
 $("f-who").addEventListener("change", renderOthers);
 $("f-state").addEventListener("change", renderOthers);
 
 $("f-task").addEventListener("submit", (ev) => {
   ev.preventDefault(); const title = $("t-title").value.trim(); if (!title) return;
-  const who = $("t-who").value;
-  const body = { title, body: $("t-note").value.trim(), labels: [CFG.areaOf[who] || "plan"] };
-  if ($("t-phase").value) body.milestone = Number($("t-phase").value);
-  if (who) body.assignees = [who];
-  act(async () => { const c = await api(R + "/issues", { method: "POST", body }); $("t-title").value = ""; $("t-note").value = ""; await SK.refresh(); return () => dropTask(c.number); }, "Aufgabe angelegt.");
+  const who = newPick.get(), range = rangeFrom($("t-start").value, $("t-end").value);
+  let note = $("t-note").value.trim();
+  if (range) note = setRangeInBody(note, range[0], range[1]);
+  const body = { title, body: note, labels: [CFG.areaOf[who[0]] || "plan"] };
+  // Phase: gewählt, sonst nach dem Datum, ohne Datum die Phase von heute
+  const ph = $("t-phase").value, ms = ph !== "auto" ? Number(ph) : milestoneFor(range ? range[1] : ymd(new Date()));
+  if (ms) body.milestone = ms;
+  if (who.length) body.assignees = who;
+  act(async () => {
+    const c = await api(R + "/issues", { method: "POST", body });
+    $("t-title").value = ""; $("t-note").value = ""; $("t-start").value = ""; $("t-end").value = ""; newPick.set([SK.me.login]);
+    await SK.refresh(); return () => dropTask(c.number);
+  }, who.length > 1 ? "Aufgabe angelegt für " + who.map(firstName).join(" und ") + "." : "Aufgabe angelegt.");
 });
 
 startPage("aufgaben", ["tasks"], render);
