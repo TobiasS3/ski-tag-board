@@ -10,12 +10,12 @@
 <meta name="apple-mobile-web-app-title" content="Ski Tag">
 <script>try{var t=localStorage.getItem("skitag-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <script>/* Am PC so groß wie am Mac: ist das Fenster schmaler oder niedriger als ein MacBook (z. B. Windows mit 125–150 % Skalierung), wird alles passend verkleinert */
-(function(){var d=document.documentElement;function fit(){if(!matchMedia("(hover:hover) and (pointer:fine)").matches||innerWidth<900){d.style.zoom="";delete d.dataset.fit;return}var z=Math.min(1,innerWidth/1440,innerHeight/800);z=Math.max(.78,Math.round(z*100)/100);d.style.zoom=z<1?z:"";if(z<1)d.dataset.fit="1";else delete d.dataset.fit}fit();addEventListener("resize",fit)})();</script>
+(function(){var d=document.documentElement;function fit(){if(!matchMedia("(hover:hover) and (pointer:fine)").matches||innerWidth<900){d.style.zoom="";d.style.removeProperty("--fit");delete d.dataset.fit;return}var z=Math.min(1,innerWidth/1440,innerHeight/800);z=Math.max(.78,Math.round(z*100)/100);d.style.zoom=z<1?z:"";d.style.setProperty("--fit",z);if(z<1)d.dataset.fit="1";else delete d.dataset.fit}fit();addEventListener("resize",fit)})();</script>
 <title>Zeitplan · Ski Tag Board</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=1797960650">
+<link rel="stylesheet" href="style.css?v=1797960958">
 </head>
 <body>
 <div class="wrap" id="wrap">
@@ -56,7 +56,7 @@
     </section>
   </main>
 </div>
-<script src="app.js?v=1797960650"></script>
+<script src="app.js?v=1797960958"></script>
 <script>
 const [R0, R1] = CFG.range;
 const pct = (d) => Math.max(0, Math.min(100, (d - R0) / (R1 - R0) * 100));

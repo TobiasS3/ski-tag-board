@@ -10,12 +10,12 @@
 <meta name="apple-mobile-web-app-title" content="Ski Tag">
 <script>try{var t=localStorage.getItem("skitag-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <script>/* Am PC so groß wie am Mac: ist das Fenster schmaler oder niedriger als ein MacBook (z. B. Windows mit 125–150 % Skalierung), wird alles passend verkleinert */
-(function(){var d=document.documentElement;function fit(){if(!matchMedia("(hover:hover) and (pointer:fine)").matches||innerWidth<900){d.style.zoom="";delete d.dataset.fit;return}var z=Math.min(1,innerWidth/1440,innerHeight/800);z=Math.max(.78,Math.round(z*100)/100);d.style.zoom=z<1?z:"";if(z<1)d.dataset.fit="1";else delete d.dataset.fit}fit();addEventListener("resize",fit)})();</script>
+(function(){var d=document.documentElement;function fit(){if(!matchMedia("(hover:hover) and (pointer:fine)").matches||innerWidth<900){d.style.zoom="";d.style.removeProperty("--fit");delete d.dataset.fit;return}var z=Math.min(1,innerWidth/1440,innerHeight/800);z=Math.max(.78,Math.round(z*100)/100);d.style.zoom=z<1?z:"";d.style.setProperty("--fit",z);if(z<1)d.dataset.fit="1";else delete d.dataset.fit}fit();addEventListener("resize",fit)})();</script>
 <title>Chat · Ski Tag Board</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700;800&display=swap">
-<link rel="stylesheet" href="style.css?v=1797960650">
+<link rel="stylesheet" href="style.css?v=1797960958">
 </head>
 <body>
 <div class="wrap" id="wrap">
@@ -62,7 +62,7 @@
     </section>
   </main>
 </div>
-<script src="app.js?v=1797960650"></script>
+<script src="app.js?v=1797960958"></script>
 <script>
 let editing = null, asking = null, editDraft = null, drawn = "";
 const comment = (id) => R + "/issues/comments/" + id;
@@ -88,8 +88,7 @@ function removeComment(c, issue, okText) {
 }
 // Geladenes Bild oberhalb der Ansicht schiebt die Liste: an derselben Stelle bleiben
 function keepPlace(img) {
-  const list = $("chat");
-  if (list.scrollTop > 0 && img.getBoundingClientRect().bottom <= list.getBoundingClientRect().top) list.scrollTop += img.height;
+  if (scrollY > 0 && img.getBoundingClientRect().bottom <= 0) scrollBy(0, img.getBoundingClientRect().height);
 }
 function message(c) {
   const own = c.user && c.user.login === SK.me.login;
@@ -101,10 +100,10 @@ function message(c) {
     own && editing !== c.id ? h("button", { class: "link", type: "button", onclick: () => { editing = c.id; editDraft = null; render(); } }, "bearbeiten") : null,
     own && editing !== c.id ? askDelete(c.id, "Nachricht löschen", () => removeComment(c, CFG.chat, "Nachricht gelöscht.")) : null);
   const { text, images } = splitChat(c.body);
-  if (editing !== c.id) return h("div", { class: "item" + (fresh ? " is-new" : "") }, av(c.user), h("div", {}, top, text ? h("p", {}, ...withLinks(text)) : null, images.map(p => chatImage(p, keepPlace))));
+  if (editing !== c.id) return h("div", { class: "item" + (fresh ? " is-new" : ""), "data-id": c.id }, av(c.user), h("div", {}, top, text ? h("p", {}, ...withLinks(text)) : null, images.map(p => chatImage(p, keepPlace))));
   const ta = h("textarea", { "aria-label": "Nachricht bearbeiten", oninput: (e) => { editDraft = e.target.value; } });
   ta.value = editDraft ?? text;
-  return h("div", { class: "item" }, av(c.user), h("div", {}, top, h("form", { class: "add", style: "margin-top:6px", onsubmit: (ev) => {
+  return h("div", { class: "item", "data-id": c.id }, av(c.user), h("div", {}, top, h("form", { class: "add", style: "margin-top:6px", onsubmit: (ev) => {
     ev.preventDefault(); const next = joinChat(ta.value.trim(), images); if (!next) return;
     act(async () => {
       const before = c.body;
@@ -138,7 +137,10 @@ function render(toTop) {
   const sig = JSON.stringify([shown.map(c => [c.id, c.updated_at]), d.chat.length, d.links.map(c => c.id), editing, asking]);
   if (document.visibilityState === "visible") store(SEEN_KEY + "-chat", String(Date.now()));
   if (sig === drawn) return;
-  const list = $("chat"), first = !drawn, atStart = list.scrollTop < 80;
+  const list = $("chat"), first = !drawn;
+  // Wer weiter unten liest, bleibt bei derselben Nachricht, auch wenn oben neue dazukommen
+  const anchor = first || toTop ? null : [...list.querySelectorAll("[data-id]")].find(el => el.getBoundingClientRect().bottom > 0);
+  const anchorTop = anchor && anchor.getBoundingClientRect().top;
   drawn = sig;
   $("links-sum").textContent = "Unterlagen (" + d.links.length + ")";
   $("links").replaceChildren(...(d.links.length ? [...d.links].reverse().map(linkRow) : [h("p", { class: "empty" }, "Noch keine Unterlagen. Lade unten eine Datei hoch oder speichere einen Link.")]));
@@ -146,9 +148,11 @@ function render(toTop) {
   $("c-shown").textContent = shown.length + " von " + d.chat.length + " Nachrichten";
   // Neueste oben: Tage und Nachrichten rückwärts
   for (const c of [...shown].reverse()) { const k = dayKey(c.created_at); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(c); }
-  const keep = list.scrollTop;
   list.replaceChildren(...(shown.length ? [...byDay].flatMap(([k, cs]) => [h("div", { class: "day-h" }, dayLabel(k)), ...cs.map(message)]) : [h("p", { class: "empty" }, d.chat.length ? "Keine Nachrichten in diesem Zeitraum. Stell oben einen längeren Zeitraum ein." : "Noch keine Nachrichten. Schreib die erste.")]));
-  list.scrollTop = first || toTop || atStart ? 0 : keep;
+  if (anchor && list.getBoundingClientRect().top < 0) {
+    const same = list.querySelector('[data-id="' + anchor.dataset.id + '"]');
+    if (same) scrollBy(0, same.getBoundingClientRect().top - anchorTop);
+  }
 }
 
 function send() {

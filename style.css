@@ -61,7 +61,7 @@ body {
 ::selection { background: var(--accent); color: var(--accent-ink); }
 .wrap {
   max-width: 1480px; margin: 0 auto; display: grid; gap: 22px;
-  padding: 28px max(28px, env(safe-area-inset-right, 0px)) 80px max(28px, env(safe-area-inset-left, 0px));
+  padding: 28px max(28px, env(safe-area-inset-right, 0px)) 32px max(28px, env(safe-area-inset-left, 0px));
 }
 main { display: grid; gap: 20px; min-width: 0; }
 h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; letter-spacing: -.015em; line-height: 1.2; }
@@ -466,7 +466,9 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .link-pending .att-link { min-width: 0; }
 
 /* ---------- Chat ---------- */
-.chat-list { max-height: 64vh; overflow-y: auto; margin: 4px -6px 0; padding: 0 6px; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+/* Nachrichten scrollen mit der Seite, kein eigenes Scrollfeld */
+.chat-list { margin: 4px -6px 0; padding: 0 6px; overflow-anchor: none; }
+.chat-list .day-h { margin: 0 -10px; padding-left: 10px; padding-right: 10px; }
 #f-chat { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
 #f-chat textarea { background: transparent; border-color: transparent; min-height: 64px; padding: 6px 8px; }
 #f-chat textarea:focus { box-shadow: none; background: transparent; }
@@ -558,9 +560,11 @@ body { position: relative; isolation: isolate; }
   /* Chat: Nachrichten links, Unterlagen rechts */
   .chat-panel { grid-template-columns: minmax(0, 1fr) 440px; column-gap: 28px; align-items: start; }
   .chat-panel > * { grid-column: 1; }
-  .chat-panel > #unterlagen { grid-column: 2; grid-row: 1 / span 6; position: sticky; top: 20px; }
+  .chat-panel { grid-template-rows: auto auto auto 1fr; }
+  /* Unterlagen bleiben stehen und sind nie höher als das Fenster, sonst entsteht links unten eine leere Fläche */
+  .chat-panel > #unterlagen { grid-column: 2; grid-row: 1 / span 4; position: sticky; top: 20px; }
+  .docs-list { max-height: clamp(180px, calc(100vh / var(--fit, 1) - 390px), 440px); overflow-y: auto; margin: 0 -14px; padding: 6px 14px; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
   .chat-panel > #f-chat { margin-top: 0 !important; }
-  .chat-list { max-height: 72vh; }
   .docs-add .row { flex-direction: column; align-items: stretch; }
   .docs-add .row > .grow { flex: 0 0 auto; }
 }
